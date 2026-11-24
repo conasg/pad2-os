@@ -36,6 +36,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 
+apt-get update -qq
 apt-get source "$SOURCE"
 src=$(find . -maxdepth 1 -mindepth 1 -type d -name "${SOURCE}-*" | head -n 1)
 [ -n "$src" ] || { echo "Unpacked source directory not found for $SOURCE" >&2; exit 1; }
