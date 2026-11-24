@@ -8,7 +8,7 @@ __pycache__/
 *.i64
 *.idb
 *.dSYM/
-build/
-out/
+/build/
+/out/
 blobs/unit/*
 !blobs/unit/.gitkeep
