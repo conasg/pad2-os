@@ -1,0 +1,8 @@
+FROM debian:trixie
+ARG SOURCE
+ENV DEBIAN_FRONTEND=noninteractive
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get -y --no-install-recommends build-dep "$SOURCE" \
+    && apt-get -y --no-install-recommends install dpkg-dev devscripts ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
