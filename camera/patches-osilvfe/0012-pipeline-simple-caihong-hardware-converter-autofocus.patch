@@ -1,0 +1,146 @@
+From: caihong-boot
+Subject: [PATCH] pipeline: simple: caihong: contrast autofocus on the hardware converter path, continuous by default
+
+The AF state machine (Osilvfe 1b79c81) is fed FocusFoM by the soft IPA only, so the BPS
+path had no AF. Compute a comparable FoM (|horizontal luma gradient| / luma, centre
+third) from the NV12 output every fourth frame and drive advanceAutoFocus() with it.
+PipeWire/Snapshot set no AF controls, so AF never ran on either path (the lens stayed at
+the driver default 336): default to continuous AF until the application picks a mode.
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -423,6 +423,7 @@
+ 	std::unique_ptr<Converter> converter_;
+ 	bool hardwareAeEnabled_ = false;
+ 	unsigned int hardwareAeFramesUntilUpdate_ = 0;
++	unsigned int hardwareAfFramesUntilUpdate_ = 0;
+ 	int32_t hardwareAeExposure_ = 0;
+ 	int32_t hardwareAeExposureMin_ = 0;
+ 	int32_t hardwareAeExposureMax_ = 0;
+@@ -464,6 +465,7 @@
+ 	int32_t afBestFoM_;
+ 	int32_t afLockedFoM_;
+ 	unsigned int afLowFocusFrames_;
++	bool afModeChosen_ = false;
+ 
+ 	int32_t flashMode_;
+ 	int32_t flashIntensity_;
+@@ -483,6 +485,7 @@
+ 	int setHardwareAwbControls(int32_t red, int32_t blue);
+ 	void processHardwareAe(FrameBuffer *buffer);
+ 	void processHardwareAwb(FrameBuffer *buffer);
++	void processHardwareAf(FrameBuffer *buffer);
+ 
+ 	void ispStatsReady(uint32_t frame, uint32_t bufferId);
+ 	void metadataReady(uint32_t frame, const ControlList &metadata);
+@@ -1079,6 +1082,23 @@
+ 		return 0;
+ 
+ 	const auto &mode = request->controls().get(controls::AfMode);
++	const auto &requestedPosition =
++		request->controls().get(controls::draft::FocusAbsolute);
++	/*
++	 * caihong: default to continuous AF like stock when the application never
++	 * picks a mode (PipeWire/Snapshot set no AF controls). An explicit AfMode
++	 * or manual position always wins.
++	 */
++	if (mode || requestedPosition)
++		afModeChosen_ = true;
++	if (!afModeChosen_ && afMode_ == controls::AfModeManual) {
++		afModeChosen_ = true;
++		afMode_ = controls::AfModeContinuous;
++		cancelAutoFocus();
++		int ret = startAutoFocus();
++		if (ret < 0)
++			return ret;
++	}
+ 	if (mode && *mode != afMode_) {
+ 		afMode_ = *mode;
+ 		cancelAutoFocus();
+@@ -2240,11 +2260,86 @@
+ 	hardwareAwbBlue_ = nextBlue;
+ }
+ 
++/*
++ * caihong: contrast AF for the hardware converter path. The SoftISP's FocusFoM
++ * (stats focusSum * 1024 / samples) is not available here, so measure the same
++ * kind of figure of merit on the centre third of the NV12 output: the
++ * absolute horizontal luma gradient normalised by the luma (contrast, so AE
++ * changing the brightness during a scan does not bias it), * 65536. Update
++ * every fourth frame so each sample reflects a settled lens position through
++ * the converter queue.
++ */
++void SimpleCameraData::processHardwareAf(FrameBuffer *buffer)
++{
++	static constexpr unsigned int kUpdateInterval = 4;
++	static constexpr unsigned int kRowStep = 8;
++	static constexpr unsigned int kColumnStep = 2;
++	static constexpr unsigned int kGradientDistance = 2;
++
++	Request *request = buffer->request();
++	if (!focusLens_ || !request)
++		return;
++
++	if (afMode_ == controls::AfModeManual || hardwareAfFramesUntilUpdate_) {
++		if (hardwareAfFramesUntilUpdate_)
++			--hardwareAfFramesUntilUpdate_;
++		writeFocusMetadata(request);
++		return;
++	}
++	hardwareAfFramesUntilUpdate_ = kUpdateInterval - 1;
++
++	const StreamConfiguration *configuration = nullptr;
++	for (const auto &[stream, output] : request->buffers()) {
++		if (output == buffer) {
++			configuration = &stream->configuration();
++			break;
++		}
++	}
++	if (!configuration || configuration->pixelFormat != formats::NV12)
++		return;
++
++	const unsigned int width = configuration->size.width;
++	const unsigned int height = configuration->size.height;
++	const unsigned int stride = configuration->stride;
++	if (width < 3 * kGradientDistance || !height || stride < width ||
++	    buffer->planes().empty())
++		return;
++
++	DmaSyncer sync(buffer->planes()[0].fd, DmaSyncer::SyncType::Read);
++	MappedFrameBuffer mapped(buffer, MappedFrameBuffer::MapFlag::Read);
++	if (!mapped.isValid() || mapped.planes().empty() ||
++	    mapped.planes()[0].size() < static_cast<size_t>(stride) * height)
++		return;
++
++	const Span<uint8_t> &luma = mapped.planes()[0];
++	uint64_t sum = 0;
++	uint64_t level = 0;
++	for (unsigned int y = height / 3; y < 2 * height / 3; y += kRowStep) {
++		const uint8_t *row = luma.data() + static_cast<size_t>(y) * stride;
++		for (unsigned int x = width / 3; x + kGradientDistance < 2 * width / 3;
++		     x += kColumnStep) {
++			sum += std::abs(static_cast<int>(row[x + kGradientDistance]) -
++					static_cast<int>(row[x]));
++			level += row[x];
++		}
++	}
++	if (!level)
++		return;
++
++	const int32_t focusFoM = static_cast<int32_t>(
++		std::min<uint64_t>(sum * 65536 / level,
++				   std::numeric_limits<int32_t>::max()));
++	advanceAutoFocus(focusFoM);
++	writeFocusMetadata(request);
++	request->_d()->metadata().set(controls::FocusFoM, focusFoM);
++}
++
+ void SimpleCameraData::conversionOutputDone(FrameBuffer *buffer)
+ {
+ 	SimplePipelineHandler *pipe = SimpleCameraData::pipe();
+ 	processHardwareAe(buffer);
+ 	processHardwareAwb(buffer);
++	processHardwareAf(buffer);
+ 
+ 	/* Complete the buffer and the request. */
+ 	Request *request = buffer->request();

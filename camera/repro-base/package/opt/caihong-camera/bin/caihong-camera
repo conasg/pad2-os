@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec /opt/caihong-camera/bin/caihong-camera-run /usr/bin/python3 /opt/caihong-camera/app/caihong_camera.py "$@"

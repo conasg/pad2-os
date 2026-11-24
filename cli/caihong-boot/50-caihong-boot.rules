@@ -1,0 +1,10 @@
+// The logged-in user (active local session) may start the boot-menu units without a password
+// (Tablet Settings, tools/tablet-settings): caihong-boot-default@{linux,android}.service,
+// caihong-boot-restart@android.service and caihong-boot-status.service.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("verb") == "start" && subject.local && subject.active &&
+        /^caihong-boot-(default@(linux|android)|restart@android|status)\.service$/.test(action.lookup("unit"))) {
+        return polkit.Result.YES;
+    }
+});

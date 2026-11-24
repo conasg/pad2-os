@@ -1,0 +1,20 @@
+From: caihong-boot
+Subject: [PATCH] spa: libcamera: skip array-valued controls in PropInfo
+
+ControlValue::get<T>() asserts on arrays. libcamera builds that give ColourGains an array
+default (Osilvfe 0.7.2) aborted pipewire while enumerating camera controls.
+---
+--- a/spa/plugins/libcamera/libcamera-utils.cpp
++++ b/spa/plugins/libcamera/libcamera-utils.cpp
+@@ -527,6 +527,11 @@
+ 	ctrl_id = it->first;
+ 	ctrl_info = it->second;
+ 
++	/* Array-valued controls (e.g. ColourGains) have no scalar PropInfo; get<T>() asserts. */
++	if (ctrl_id->isArray() || ctrl_info.min().isArray() ||
++	    ctrl_info.max().isArray() || ctrl_info.def().isArray())
++		goto next;
++
+ 	id = control_to_prop_id(impl, ctrl_id->id());
+ 
+ 	spa_pod_builder_init(&b, buffer, sizeof(buffer));

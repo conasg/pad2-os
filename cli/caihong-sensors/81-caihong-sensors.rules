@@ -1,0 +1,19 @@
+# caihong: iio-sensor-proxy over libssc (docs/research/2026-10-26-sensors.md)
+# iio-sensor-proxy 3.9's own rule tags /dev/fastrpc-adsp with "ssc-light ssc-compass"
+# only; the SSC accelerometer must be enabled per device (as postmarketOS does in
+# postmarketos-base-ui). No ssc-proximity: this tablet has no proximity sensor.
+ACTION=="remove", GOTO="caihong_sensors_end"
+SUBSYSTEM!="misc", GOTO="caihong_sensors_end"
+KERNEL!="fastrpc-adsp", GOTO="caihong_sensors_end"
+
+ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel"
+
+# The SSC reports in Android's device frame (sensor orient -x, -y, +z, registry
+# icm4x607_0_platform.orient), and Android's display is the panel turned 270 degrees
+# (ro.surface_flinger.primary_display_orientation=ORIENTATION_270). Linux scans the
+# panel out unrotated (3000x2120), so the frame turns by 90 degrees: x'=y, y'=-x.
+# Matrix from skrimix (81-libssc-oneplus-pineapple.rules @ ae00cd394de9); confirm with
+# the four-edge test (test plan T5) before relying on it.
+ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"
+
+LABEL="caihong_sensors_end"

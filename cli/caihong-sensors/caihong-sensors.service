@@ -1,0 +1,41 @@
+# caihong: FastRPC listener for the ADSP sensors PD (docs/research/2026-10-26-sensors.md).
+# The SSC on the ADSP reads its configs from /vendor and /odm and its registry from
+# /mnt/vendor/persist/sensors (paths fixed in sns_reg_config and in the firmware).
+# Those paths exist only in this unit's private mount namespace:
+#   /vendor, /odm       read-only, the stock 16.0.5.1301 files (caihong-sensors-data)
+#   /mnt/vendor/persist an empty read-only tmpfs; only sensors/ is a writable bind of
+#                       the Linux copy /var/lib/caihong-persist/sensors (seeded from the
+#                       backup's persist.img; the real persist partition is never opened)
+# Design from skrimix/pmaports-caihong (caihong-sensors.service @ ae00cd394de9), with the
+# msm-firmware-loader/persist-import dependency dropped: the registry is seeded at build time.
+[Unit]
+Description=caihong ADSP sensor listener (SSC)
+ConditionPathExists=/dev/fastrpc-adsp
+# hexagonrpcd's sensorspd unit (if ever installed) would attach to the same PD
+Conflicts=hexagonrpcd-adsp-sensorspd.service
+# give up after a few crashes rather than hammering the ADSP
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStartPre=/usr/bin/test -s /var/lib/caihong-persist/sensors/registry/sns_reg_version
+ExecStartPre=/usr/bin/test -s /var/lib/caihong-persist/sensors/registry/parsed_file_list.csv
+ExecStartPre=/usr/bin/test -d /var/lib/caihong-persist/sensors/registry/registry
+ExecStart=/usr/libexec/caihong-sensors
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+PrivateMounts=yes
+TemporaryFileSystem=/mnt/vendor/persist:ro
+BindReadOnlyPaths=/usr/share/caihong/sensors/vendor:/vendor
+BindReadOnlyPaths=/usr/share/caihong/sensors/odm:/odm
+BindPaths=/var/lib/caihong-persist/sensors:/mnt/vendor/persist/sensors
+# skrimix uses ";/vendor/dsp"; /vendor/dsp/adsp added in case the DSP asks for the bare name
+Environment="ADSP_LIBRARY_PATH=;/vendor/dsp;/vendor/dsp/adsp"
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

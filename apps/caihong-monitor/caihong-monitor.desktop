@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=caihong-monitor
+Comment=Live engineering view: power, clocks, thermals, display, touch, USB, Qualcomm stats
+# root (via the sudoers rule from install.sh) for the debugfs parts; falls back to the user
+Exec=sh -c 'sudo -n /usr/local/bin/caihong-monitor || exec /usr/local/bin/caihong-monitor'
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Monitor;Development;
+Actions=user;
+
+[Desktop Action user]
+Name=Run unprivileged (no debugfs)
+Exec=/usr/local/bin/caihong-monitor

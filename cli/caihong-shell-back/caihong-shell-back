@@ -1,0 +1,137 @@
+#!/usr/bin/python3
+"""Pad 2 shell-back estimate, in millidegrees Celsius.
+
+From skrimix (https://github.com/skrimix), pmaports-caihong branch
+opd2403-bringup (head 2659c6cad818),
+device/testing/device-oneplus-pineapple/caihong-shell-back.
+caihong-boot changes: the kernel attribute sits on the battery supply
+(linux/patches/1028), and the backlight is looked up by name.
+Needs the seven IIO labels below (pa_therm_1/2: linux/patches/1029).
+
+Model: horae_SM8650.conf v2024061401, projects 23976,23978,23927.
+Filtering: horae 27177bc8b21dc5eeca329a648d95bc95d6a8923b25dbb9999f4d48a517aaaa22.
+The installed Pad 2 charger service has no BMS heating configuration.
+The service invalidates OUTPUT when this exits; the kernel expires it after 15 s.
+"""
+
+from pathlib import Path
+import time
+
+
+COEFFICIENTS = {
+    "skin_msm_therm": 0.953036,
+    "pa_therm_1": -2.57034,
+    "pa_therm_2": -1.40236,
+    "cam_flash_therm": 1.93316,
+    "svooc_therm": -0.40219,
+    "wlan_therm": 1.16839,
+    "rear_tof_therm": 1.25341,
+}
+INTERCEPT = 1834.41564
+# Project23978 factory default front/frame/back models. Horae selects MAX
+# when no target override is configured; the board-only fallback is excluded.
+SURFACE_MODELS = {
+    "front": ([0.59713, -2.2296, -2.50712, 2.30618, -0.35423, 1.31979, 1.80668], 1138.20344),
+    "frame": ([0.40195, -1.23723, -0.39055, 1.31737, -0.47645, 0.60943, 0.71888], 1333.20333),
+    "back": (list(COEFFICIENTS.values()), INTERCEPT),
+}
+SKIN_OUTPUT = Path("/sys/module/caihong_skin_control/parameters/skin_input_mc")
+INTERVAL = 5
+OUTPUT = Path("/sys/class/power_supply/qcom-battmgr-bat/shell_temp")
+BACKLIGHT = Path("/sys/class/backlight/ktz8866-backlight")
+
+
+class ShellBack:
+    def __init__(self, coefficients=None, intercept=INTERCEPT):
+        self.coefficients = COEFFICIENTS if coefficients is None else coefficients
+        self.intercept = intercept
+        self.inputs = None
+        self.previous_time = None
+        self.previous_output = 0
+        self.history = []
+        self.screen_on = False
+        self.screen_on_time = 0
+
+    def screen(self, on, now):
+        if on and not self.screen_on:
+            self.screen_on_time = int(now)
+        self.screen_on = on
+
+    def sample(self, inputs, now):
+        now = int(now)
+        for label, value in inputs.items():
+            if not -40000 < value <= 115000:
+                raise ValueError(f"{label}: temperature outside OEM range: {value}")
+        elapsed = now - self.previous_time if self.previous_time is not None else 0
+        if self.inputs is not None and elapsed:
+            # Slew-limit each input to 2.5 °C/s.
+            limit = 2500 * elapsed
+            inputs = {label: min(self.inputs[label] + limit, max(self.inputs[label] - limit, value))
+                      for label, value in inputs.items()}
+
+        result = int(sum(inputs[label] * c for label, c in self.coefficients.items()) + self.intercept)
+        board = inputs["rear_tof_therm"]
+        if result > max(inputs.values()) or result - board >= 20001:
+            result = board
+
+        # Android leaves smoothing history untouched just after screen-on.
+        if now - self.screen_on_time >= 6:
+            rate = int((result - self.previous_output) / max(1, elapsed))
+            if abs(rate) >= 401 and self.history:
+                result = int((result + sum(self.history)) / (1 + len(self.history)))
+                if not -50000 <= result <= 125000:
+                    result = self.history[-1]
+            self.history = (self.history + [result])[-2:]
+        self.inputs = inputs
+        self.previous_time = now
+        self.previous_output = result
+        return result
+
+
+def discover_inputs(root):
+    inputs = {}
+    for attribute in root.glob("iio:device*/in_temp*_label"):
+        label = attribute.read_text().strip()
+        if label not in COEFFICIENTS:
+            continue
+        if label in inputs:
+            raise ValueError(f"duplicate IIO label: {label}")
+        inputs[label] = attribute.with_name(attribute.name.removesuffix("_label") + "_input")
+    if inputs.keys() != COEFFICIENTS.keys():
+        raise ValueError(f"missing IIO labels: {COEFFICIENTS.keys() - inputs.keys()}")
+    return inputs
+
+
+def main():
+    inputs = discover_inputs(Path("/sys/bus/iio/devices"))
+    backlight = BACKLIGHT
+    models = {name: ShellBack(dict(zip(COEFFICIENTS, coefficients)), intercept)
+              for name, (coefficients, intercept) in SURFACE_MODELS.items()}
+    published = None
+    next_sample = time.monotonic()
+    print("shell_back: seven thermistors, 5-second sampling", flush=True)
+    while True:
+        now = time.monotonic()
+        on = (int((backlight / "bl_power").read_text()) == 0
+              and int((backlight / "actual_brightness").read_text()) > 0)
+        for model in models.values():
+            model.screen(on, now)
+        if now >= next_sample:
+            values = {label: int(path.read_text()) for label, path in inputs.items()}
+            surfaces = {name: model.sample(values, now) for name, model in models.items()}
+            result = surfaces['back']
+            # horae publishes only when the truncated tenth changes.
+            if published is None or int(result / 100) != int(published / 100):
+                published = result
+            # Refresh even unchanged values: the kernel expires data after 15 s.
+            OUTPUT.write_text(f"{published}\n")
+            # Preserve back-only battery health semantics; the skin controller
+            # gets Android's hottest surface separately, with its own expiry.
+            if SKIN_OUTPUT.exists():
+                SKIN_OUTPUT.write_text(f"{int(max(surfaces.values()) / 100) * 100}\n")
+            next_sample = now + INTERVAL
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Adapted from skrimix's caihong-minidump (pmaports-caihong, device-oneplus-pineapple):
+# same Raw_Dmp! parsing, but this version never writes or erases the partition.
+"""Crash minidumps on caihong: what XBL writes to the rawdump partition after a panic
+(kernel patch 1037, cmdline qcom_scm.download_mode=mini qcom_scm.minidump_dest=storage).
+
+Usage: caihong-crash --save            boot service: copy a new dump to CRASH_DIR/<time>/
+       caihong-crash list              list the saved dumps
+       caihong-crash show IMAGE        list the sections of a dump (IMAGE may be .gz,
+                                       or the partition itself)
+       caihong-crash extract IMAGE NAME   write section NAME (e.g. md_KLOGBUF.BIN) to stdout
+       caihong-crash console IMAGE     the ramoops console at the time of the crash
+       caihong-crash klog IMAGE        the printk text ring, approximately (text only)
+
+The partition is opened read-only and never written: a dump stays there until XBL
+writes the next one, so --save skips a dump it has already saved (same SHA-256).
+"""
+
+import gzip
+import hashlib
+import os
+import re
+import shutil
+import struct
+import sys
+import time
+
+HEADER = struct.Struct("<8sII20sQQI")  # magic, version, valid, os data, dump size, total, count
+SECTION = struct.Struct("<IIIQQQ8s20s")  # valid, version, type, offset, size, address, -, name
+CONSOLE_SIZE = 0x40000  # ramoops console-size in the caihong DT; the console zone comes first
+DEV = os.environ.get("CAIHONG_MINIDUMP_DEV", "/dev/disk/by-partlabel/rawdump")
+CRASH_DIR = os.environ.get("CAIHONG_CRASH_DIR", "/var/lib/caihong-crash")
+KEEP = int(os.environ.get("CAIHONG_CRASH_KEEP", "5"))  # saved dumps kept (oldest removed)
+
+
+def sections(data):
+    magic, _, valid, _, _, _, count = HEADER.unpack_from(data)
+    if magic != b"Raw_Dmp!":
+        raise ValueError(f"no Raw_Dmp! header (magic {magic!r}, valid {valid})")
+    for i in range(count):
+        valid, _, _, off, size, addr, _, name = SECTION.unpack_from(data, HEADER.size + i * SECTION.size)
+        yield name.split(b"\0")[0].decode(errors="replace"), off, size, addr, valid
+
+
+def section(data, want):
+    for name, off, size, _, _ in sections(data):
+        if name == want:
+            return data[off:off + size]
+    return None
+
+
+def console(data):
+    """Decode the persistent_ram_buffer ring: "DBGC", start, size, then data."""
+    zone = section(data, "md_KRAMOOPS.BIN")
+    if zone is None or len(zone) < 12:
+        return None
+    sig, start, size = struct.unpack_from("<4sII", zone)
+    if sig != b"DBGC":
+        return None
+    ring = zone[12:CONSOLE_SIZE]
+    text = ring[:size] if size < len(ring) else ring[start:] + ring[:start]
+    return text.decode(errors="replace")
+
+
+def klog(data):
+    """The printk data ring holds records as <id><text>; keep the text runs."""
+    ring = section(data, "md_KLOGBUF.BIN")
+    if ring is None:
+        return None
+    runs = re.findall(rb"[\t\x20-\x7e]{4,}", ring)
+    return "\n".join(r.decode() for r in runs) + "\n"
+
+
+def read_dump(path):
+    """The dump only (dump size from the header), from a file or the partition, read-only."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            head = f.read(HEADER.size)
+            if len(head) < HEADER.size or not head.startswith(b"Raw_Dmp!"):
+                return None
+            dump_size = HEADER.unpack(head)[4]
+            end = f.seek(0, os.SEEK_END)
+            if not HEADER.size < dump_size <= end:
+                raise ValueError(f"bad dump size {dump_size} (partition {end})")
+            f.seek(0)
+            return f.read(dump_size)
+    finally:
+        os.close(fd)
+
+
+def load(path):
+    with open(path, "rb") as f:
+        head = f.read(2)
+    if head == b"\x1f\x8b":
+        with gzip.open(path, "rb") as f:
+            return f.read()
+    data = read_dump(path)
+    if data is None:
+        raise ValueError(f"{path}: no Raw_Dmp! header")
+    return data
+
+
+def saved():
+    try:
+        names = sorted(os.listdir(CRASH_DIR))
+    except FileNotFoundError:
+        return []
+    return [n for n in names if os.path.isdir(os.path.join(CRASH_DIR, n))]
+
+
+def save():
+    if not os.path.exists(DEV):
+        print(f"{DEV}: not present")
+        return 0
+    data = read_dump(DEV)
+    if data is None:
+        print("no dump in rawdump")
+        return 0
+    digest = hashlib.sha256(data).hexdigest()
+    for name in saved():
+        try:
+            with open(os.path.join(CRASH_DIR, name, "sha256")) as f:
+                if f.read().split()[0] == digest:
+                    print(f"dump already saved in {os.path.join(CRASH_DIR, name)}")
+                    return 0
+        except (FileNotFoundError, IndexError):
+            pass
+    os.makedirs(CRASH_DIR, mode=0o700, exist_ok=True)
+    out = os.path.join(CRASH_DIR, time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(out, mode=0o700)
+    with gzip.open(os.path.join(out, "rawdump.bin.gz"), "wb", compresslevel=6) as f:
+        f.write(data)
+    for fname, text in (("console.txt", console(data)), ("klog.txt", klog(data))):
+        if text is not None:
+            with open(os.path.join(out, fname), "w") as f:
+                f.write(text)
+    with open(os.path.join(out, "sections.txt"), "w") as f:
+        for name, off, size, addr, valid in sections(data):
+            f.write(f"{name:24} off={off:#x} size={size:#x} addr={addr:#x} valid={valid}\n")
+    # written last: a dump without it is retried on the next boot
+    with open(os.path.join(out, "sha256"), "w") as f:
+        f.write(f"{digest}  rawdump (uncompressed)\n")
+    os.sync()
+    print(f"saved {len(data)} byte dump to {out}")
+    # keep the newest KEEP (our new one even if the clock went backwards)
+    others = [n for n in saved() if n != os.path.basename(out)]
+    for old in others[:max(0, len(others) - (KEEP - 1))]:
+        shutil.rmtree(os.path.join(CRASH_DIR, old))
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "--save" and len(argv) == 2:
+        return save()
+    if cmd == "list" and len(argv) == 2:
+        for name in saved():
+            d = os.path.join(CRASH_DIR, name)
+            files = " ".join(sorted(f for f in os.listdir(d) if f != "sha256"))
+            print(f"{d}  {files}")
+        return 0
+    if cmd in ("console", "klog") and len(argv) == 3:
+        text = (console if cmd == "console" else klog)(load(argv[2]))
+        if text is None:
+            print(f"no {cmd} section in the dump", file=sys.stderr)
+            return 1
+        sys.stdout.write(text)
+        return 0
+    if cmd == "extract" and len(argv) == 4:
+        blob = section(load(argv[2]), argv[3])
+        if blob is None:
+            print(f"no section {argv[3]}", file=sys.stderr)
+            return 1
+        sys.stdout.buffer.write(blob)
+        return 0
+    if cmd == "show" and len(argv) == 3:
+        for name, off, size, addr, valid in sections(load(argv[2])):
+            print(f"{name:24} off={off:#x} size={size:#x} addr={addr:#x} valid={valid}")
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except (OSError, ValueError) as e:
+        print(f"caihong-crash: {e}", file=sys.stderr)
+        sys.exit(1)

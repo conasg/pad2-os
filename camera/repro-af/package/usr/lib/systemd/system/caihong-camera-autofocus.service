@@ -1,0 +1,13 @@
+[Unit]
+Description=Activate calibrated OnePlus Pad 2 desktop autofocus
+Requires=caihong-camera-runtime.service
+After=caihong-camera-runtime.service
+Before=systemd-user-sessions.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/caihong-camera-af-probe/bin/activate_desktop.py
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

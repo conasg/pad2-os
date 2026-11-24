@@ -1,0 +1,185 @@
+--- a/plugins/power/gsd-backlight.c
++++ b/plugins/power/gsd-backlight.c
+@@ -47,6 +47,11 @@
+         gint brightness_val;
+         gint brightness_target;
+         gint brightness_step;
++
++        guint ambient_transition_id;
++        gdouble ambient_current;
++        gint ambient_target;
++        gint64 ambient_last_tick;
+ 
+         uint32_t backlight_serial;
+         char *backlight_connector;
+@@ -485,8 +490,17 @@
+         return ABS_TO_PERCENTAGE (backlight->brightness_min, backlight->brightness_max, backlight->brightness_target);
+ }
+ 
+-static void
+-gsd_backlight_set_brightness_val_async (GsdBacklight *backlight,
++void
++gsd_backlight_cancel_ambient_transition (GsdBacklight *backlight)
++{
++        if (backlight->ambient_transition_id) {
++                g_source_remove (backlight->ambient_transition_id);
++                backlight->ambient_transition_id = 0;
++        }
++}
++
++static void
++gsd_backlight_set_brightness_val_now_async (GsdBacklight *backlight,
+                                         int value,
+                                         GCancellable *cancellable,
+                                         GAsyncReadyCallback callback,
+@@ -530,6 +544,7 @@
+                                                      backlight->brightness_max,
+                                                      backlight->brightness_target);
+                         g_task_return_int (task, percent);
++                        g_object_unref (task);
+                 } else {
+                         task_data = g_new0 (BacklightHelperData, 1);
+                         task_data->value = backlight->brightness_target;
+@@ -577,6 +592,79 @@
+                                  GSD_POWER_MANAGER_ERROR_FAILED,
+                                  "No method to set brightness!");
+         g_object_unref (task);
++}
++
++/* Only ambient adjustments use this transition. The public manual, step and
++ * idle-dim setters cancel it and keep their existing immediate semantics. */
++static void
++gsd_backlight_set_brightness_val_async (GsdBacklight *backlight,
++                                        int value,
++                                        GCancellable *cancellable,
++                                        GAsyncReadyCallback callback,
++                                        gpointer user_data)
++{
++        gsd_backlight_cancel_ambient_transition (backlight);
++        gsd_backlight_set_brightness_val_now_async (backlight, value, cancellable,
++                                                   callback, user_data);
++}
++
++static gboolean
++ambient_transition_tick (gpointer user_data)
++{
++        GsdBacklight *backlight = user_data;
++        GsdDisplayConfig *dc = gnome_settings_bus_get_display_config_proxy ();
++        gdouble alpha;
++        gint64 elapsed;
++        gint value;
++
++        if (backlight->builtin_display_disabled ||
++            gsd_display_config_get_power_save_mode (dc) != 0) {
++                backlight->ambient_transition_id = 0;
++                return G_SOURCE_REMOVE;
++        }
++        elapsed = MAX (0, g_get_monotonic_time () - backlight->ambient_last_tick);
++        backlight->ambient_last_tick = g_get_monotonic_time ();
++        /* A short output ramp, independent of the existing sensor filter.
++         * Retargeting updates only the destination, never the ramp clock. */
++        alpha = elapsed / (elapsed + 80000.0);
++        backlight->ambient_current += alpha * (backlight->ambient_target - backlight->ambient_current);
++        if (backlight->ambient_target - backlight->ambient_current < 0.5 &&
++            backlight->ambient_target - backlight->ambient_current > -0.5)
++                backlight->ambient_current = backlight->ambient_target;
++        value = (gint) (backlight->ambient_current + 0.5);
++        if (value != backlight->brightness_target)
++                gsd_backlight_set_brightness_val_now_async (backlight, value, NULL, NULL, NULL);
++        if (backlight->ambient_current == backlight->ambient_target) {
++                backlight->ambient_transition_id = 0;
++                return G_SOURCE_REMOVE;
++        }
++        return G_SOURCE_CONTINUE;
++}
++
++void
++gsd_backlight_set_brightness_smooth (GsdBacklight *backlight, gdouble percentage)
++{
++        GsdDisplayConfig *dc = gnome_settings_bus_get_display_config_proxy ();
++        gint target;
++
++        if (backlight->backend == BACKLIGHT_BACKEND_NONE ||
++            backlight->builtin_display_disabled ||
++            gsd_display_config_get_power_save_mode (dc) != 0)
++                return;
++        percentage = CLAMP (percentage, 0.0, 100.0);
++        target = (gint) (backlight->brightness_min +
++                        (backlight->brightness_max - backlight->brightness_min) * percentage / 100.0 + 0.5);
++        if (backlight->ambient_transition_id) {
++                backlight->ambient_target = target;
++                return;
++        }
++        gsd_backlight_cancel_ambient_transition (backlight);
++        if (target == backlight->brightness_target)
++                return;
++        backlight->ambient_current = backlight->brightness_target;
++        backlight->ambient_target = target;
++        backlight->ambient_last_tick = g_get_monotonic_time ();
++        backlight->ambient_transition_id = g_timeout_add (16, ambient_transition_tick, backlight);
+ }
+ 
+ void
+@@ -987,6 +1075,7 @@
+ {
+         GsdBacklight *backlight = GSD_BACKLIGHT (object);
+ 
++        gsd_backlight_cancel_ambient_transition (backlight);
+ #ifdef __linux__
+         g_assert (backlight->active_task == NULL);
+         g_assert (g_queue_is_empty (&backlight->tasks));
+--- a/plugins/power/gsd-backlight.h
++++ b/plugins/power/gsd-backlight.h
+@@ -32,6 +32,9 @@
+ gint gsd_backlight_get_brightness        (GsdBacklight         *backlight);
+ 
+ gint gsd_backlight_get_target_brightness (GsdBacklight         *backlight);
++
++void gsd_backlight_set_brightness_smooth (GsdBacklight *backlight, gdouble percentage);
++void gsd_backlight_cancel_ambient_transition (GsdBacklight *backlight);
+ 
+ void gsd_backlight_set_brightness_async  (GsdBacklight         *backlight,
+                                           gint                  percentage,
+--- a/plugins/power/gsd-power-manager.c
++++ b/plugins/power/gsd-power-manager.c
+@@ -1244,6 +1244,9 @@
+ static void
+ iio_proxy_claim_light (GsdPowerManager *manager, gboolean active)
+ {
++        if (!active && manager->backlight)
++                gsd_backlight_cancel_ambient_transition (manager->backlight);
++
+         if (manager->iio_proxy == NULL)
+                 return;
+         if (!manager->backlight)
+@@ -2580,6 +2583,10 @@
+                                 const gchar *key,
+                                 GsdPowerManager *manager)
+ {
++        if (g_str_equal (key, "ambient-enabled") && manager->backlight &&
++            !g_settings_get_boolean (settings, key))
++                gsd_backlight_cancel_ambient_transition (manager->backlight);
++
+         if (g_str_has_prefix (key, "sleep-inactive") ||
+             g_str_equal (key, "idle-delay") ||
+             g_str_equal (key, "idle-dim")) {
+@@ -2851,6 +2858,10 @@
+         if (!g_settings_get_boolean (manager->settings, "ambient-enabled"))
+                 return;
+ 
++        if (!manager->session_is_active ||
++            manager->current_idle_mode != GSD_POWER_IDLE_MODE_NORMAL)
++                return;
++
+         /* get latest results, which do not have to be Lux */
+         val_has = g_dbus_proxy_get_cached_property (manager->iio_proxy, "HasAmbientLight");
+         if (val_has == NULL || !g_variant_get_boolean (val_has))
+@@ -2895,7 +2906,7 @@
+         pc = manager->ambient_accumulator;
+ 
+         if (manager->backlight)
+-                gsd_backlight_set_brightness_async (manager->backlight, pc, NULL, NULL, NULL);
++                gsd_backlight_set_brightness_smooth (manager->backlight, manager->ambient_accumulator);
+ 
+         /* Assume setting worked. */
+         manager->ambient_percentage_old = pc;

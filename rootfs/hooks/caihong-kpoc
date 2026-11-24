@@ -1,0 +1,52 @@
+#!/bin/sh
+# systemd-shutdown hook (/usr/lib/systemd/system-shutdown/): on power-off, leave the
+# stock bootloader the same note stock Android leaves, so that a cable power-on after
+# this power-off becomes off-mode charging instead of a normal boot.
+#
+# With USB power attached the PMIC always powers the tablet back on after a shutdown
+# (PON log: PS_HOLD, reset type 4, then USB_CHARGER 0x71C2). On such a power-on ABL
+# starts oplusboot.mode=charger only if bytes 14..25 of 4 KiB block 1162 of
+# oplusreserve1 hold "allow_kpoc" (after the "oplus_charge" header), and then clears
+# them (LinuxLoader 0x50450..0x504d4, helper 0x1B15C). Proven 2026-11-16:
+# build/uefi-boot-mode-20261116/kpoc-flag/RESULT.txt.
+#
+# Writes those 12 bytes only, only on power-off, only if the header matches and the
+# field is empty or already set; restores the read-only flags that
+# 70-caihong-ufs.rules sets on the partition and its disk (docs/SAFETY.md rule 0).
+[ "$1" = poweroff ] || exit 0
+
+log() { echo "caihong-kpoc: $*" > /dev/kmsg 2>/dev/null; }
+
+part=
+n=0
+for p in /sys/class/block/sd*; do
+	grep -qx 'PARTNAME=oplusreserve1' "$p/uevent" 2>/dev/null || continue
+	part=${p##*/}; n=$((n + 1))
+done
+[ "$n" = 1 ] || { log "found $n oplusreserve1 partitions; not writing"; exit 0; }
+disk=$(basename "$(readlink -f "/sys/class/block/$part/..")")
+dev=/dev/$part
+[ -b "$dev" ] && [ -b "/dev/$disk" ] || { log "no block device for $part"; exit 0; }
+[ "$(cat "/sys/class/block/$part/size")" -ge $(( (1163 * 4096) / 512 )) ] || { log "partition too small"; exit 0; }
+
+block=$((1162 * 4096))
+hex() { dd if="$dev" bs=1 skip=$((block + $1)) count="$2" iflag=skip_bytes status=none 2>/dev/null | od -An -tx1 -v | tr -d ' \n'; }
+
+header=$(hex 0 12)
+[ "$header" = 6f706c75735f636861726765 ] || { log "unexpected header '$header'; not writing"; exit 0; }
+want=616c6c6f775f6b706f630000   # "allow_kpoc\0\0"
+field=$(hex 14 12)
+[ "$field" = "$want" ] && { log "flag already set"; exit 0; }
+[ "$field" = 000000000000000000000000 ] || { log "field holds '$field'; not writing"; exit 0; }
+
+ro_part=$(blockdev --getro "$dev"); ro_disk=$(blockdev --getro "/dev/$disk")
+[ "$ro_disk" = 1 ] && blockdev --setrw "/dev/$disk"
+[ "$ro_part" = 1 ] && blockdev --setrw "$dev"
+printf 'allow_kpoc\0\0' | dd of="$dev" bs=1 seek=$((block + 14)) count=12 conv=notrunc,fsync status=none
+rc=$?
+[ "$ro_part" = 1 ] && blockdev --setro "$dev"
+[ "$ro_disk" = 1 ] && blockdev --setro "/dev/$disk"
+echo 3 > /proc/sys/vm/drop_caches
+if [ "$rc" = 0 ] && [ "$(hex 14 12)" = "$want" ]; then log "off-mode charging allowed for the next cable power-on"
+else log "write failed (dd $rc)"; fi
+exit 0

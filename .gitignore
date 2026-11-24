@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.o
+*.ko
+*.deb
+*.img
+*.i64
+*.idb
+*.dSYM/
+build/
+out/
+blobs/unit/*
+!blobs/unit/.gitkeep

@@ -1,0 +1,383 @@
+--- a/panels/system/about/cc-system-details-window.c
++++ b/panels/system/about/cc-system-details-window.c
+@@ -445,7 +445,32 @@
+ 
+   return g_strdup_printf ("%s %s", kernel_name, kernel_release);
+ }
++
++static const char *
++get_soc_processor_name (void)
++{
++  g_autofree char *compatible = NULL;
++  gsize length;
++  gsize offset = 0;
++
++  if (!g_file_get_contents ("/sys/firmware/devicetree/base/compatible",
++                            &compatible, &length, NULL))
++    return NULL;
+ 
++  /* Device Tree compatible strings are separated by NUL bytes. */
++  while (offset < length)
++    {
++      const char *id = compatible + offset;
++
++      if (g_str_equal (id, "qcom,sm8650"))
++        return "Qualcomm Snapdragon 8 Gen 3";
++
++      offset += strlen (id) + 1;
++    }
++
++  return NULL;
++}
++
+ char *
+ get_cpu_info ()
+ {
+@@ -500,6 +525,14 @@
+         g_string_append_printf (cpu, "%s \303\227 %d", cleanedup, count);
+       else
+         g_string_append_printf (cpu, "%s", cleanedup);
++    }
++
++  if (cpu->len == 0)
++    {
++      const char *soc_name = get_soc_processor_name ();
++
++      if (soc_name != NULL)
++        g_string_append (cpu, soc_name);
+     }
+ 
+   return g_strdup (cpu->str);
+--- a/panels/system/cc-system-panel.c
++++ b/panels/system/cc-system-panel.c
+@@ -22,6 +22,7 @@
+ #include <config.h>
+ 
+ #include <glib/gi18n-lib.h>
++#include <json-glib/json-glib.h>
+ 
+ #include "cc-list-row.h"
+ #include "cc-system-panel.h"
+@@ -44,6 +45,10 @@
+   AdwActionRow *region_row;
+   AdwActionRow *remote_desktop_row;
+   AdwActionRow *users_row;
++  AdwPreferencesGroup *default_boot_group;
++  AdwComboRow *default_boot_row;
++  gboolean saving_default_boot;
++  gboolean updating_default_boot;
+ 
+   CcSecureShellPage *secure_shell_dialog;
+   AdwNavigationPage *software_updates_group;
+@@ -131,7 +136,125 @@
+   adw_dialog_present (ADW_DIALOG (self->secure_shell_dialog), GTK_WIDGET (self));
+ }
+ 
++static const char * const boot_target_units[] = {
++  "caihong-boot-default@linux.service",
++  "caihong-boot-default@android.service",
++};
++
++static guint
++read_default_boot (void)
++{
++  g_autoptr(JsonParser) parser = json_parser_new ();
++  JsonNode *root;
++  JsonNode *entries;
++  JsonNode *first;
++  JsonNode *kind_node;
++  const char *kind;
++
++  if (!json_parser_load_from_file (parser, "/run/caihong/boot-status", NULL))
++    return GTK_INVALID_LIST_POSITION;
++
++  root = json_parser_get_root (parser);
++  if (!JSON_NODE_HOLDS_OBJECT (root))
++    return GTK_INVALID_LIST_POSITION;
++
++  entries = json_object_get_member (json_node_get_object (root), "entries");
++  if (!JSON_NODE_HOLDS_ARRAY (entries) || json_array_get_length (json_node_get_array (entries)) == 0)
++    return GTK_INVALID_LIST_POSITION;
++
++  first = json_array_get_element (json_node_get_array (entries), 0);
++  if (!JSON_NODE_HOLDS_OBJECT (first))
++    return GTK_INVALID_LIST_POSITION;
++
++  kind_node = json_object_get_member (json_node_get_object (first), "kind");
++  if (!JSON_NODE_HOLDS_VALUE (kind_node) || json_node_get_value_type (kind_node) != G_TYPE_STRING)
++    return GTK_INVALID_LIST_POSITION;
++
++  kind = json_node_get_string (kind_node);
++  if (g_strcmp0 (kind, "android") == 0)
++    return 1;
++  if (g_strcmp0 (kind, "linux") == 0 || g_strcmp0 (kind, "efi") == 0)
++    return 0;
++
++  return GTK_INVALID_LIST_POSITION;
++}
++
+ static void
++show_default_boot (CcSystemPanel *self,
++                   const char    *error_message)
++{
++  guint selected = read_default_boot ();
++
++  self->updating_default_boot = TRUE;
++  adw_combo_row_set_selected (self->default_boot_row, selected);
++  self->updating_default_boot = FALSE;
++
++  gtk_widget_set_sensitive (GTK_WIDGET (self->default_boot_row), selected != GTK_INVALID_LIST_POSITION);
++  if (error_message != NULL)
++    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->default_boot_row), error_message);
++  else
++    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->default_boot_row),
++                                 selected != GTK_INVALID_LIST_POSITION
++                                   ? _("System selected automatically by the boot menu")
++                                   : _("Boot menu status unavailable"));
++}
++
++static void
++on_default_boot_saved (GObject      *source,
++                       GAsyncResult *result,
++                       gpointer      user_data)
++{
++  g_autoptr(CcSystemPanel) self = user_data;
++  g_autoptr(GError) error = NULL;
++
++  self->saving_default_boot = FALSE;
++  if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error))
++    {
++      g_warning ("Could not set default boot system: %s", error->message);
++      show_default_boot (self, _("Could not change the default boot system"));
++      return;
++    }
++
++  show_default_boot (self, NULL);
++}
++
++static void
++on_default_boot_selected (CcSystemPanel *self)
++{
++  g_autoptr(GSubprocess) process = NULL;
++  g_autoptr(GError) error = NULL;
++  guint selected = adw_combo_row_get_selected (self->default_boot_row);
++
++  if (self->updating_default_boot || self->saving_default_boot ||
++      selected >= G_N_ELEMENTS (boot_target_units))
++    return;
++
++  if (selected == read_default_boot ())
++    return;
++
++  process = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error,
++                              "/usr/bin/systemctl", "start", boot_target_units[selected], NULL);
++  if (process == NULL)
++    {
++      g_warning ("Could not start default boot system service: %s", error->message);
++      show_default_boot (self, _("Could not change the default boot system"));
++      return;
++    }
++
++  self->saving_default_boot = TRUE;
++  gtk_widget_set_sensitive (GTK_WIDGET (self->default_boot_row), FALSE);
++  adw_action_row_set_subtitle (ADW_ACTION_ROW (self->default_boot_row), _("Saving…"));
++  g_subprocess_wait_check_async (process, NULL, on_default_boot_saved, g_object_ref (self));
++}
++
++static void
++on_default_boot_mapped (CcSystemPanel *self)
++{
++  if (!self->saving_default_boot)
++    show_default_boot (self, NULL);
++}
++
++static void
+ cc_system_panel_class_init (CcSystemPanelClass *klass)
+ {
+   GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
+@@ -143,10 +266,14 @@
+   gtk_widget_class_bind_template_child (widget_class, CcSystemPanel, region_row);
+   gtk_widget_class_bind_template_child (widget_class, CcSystemPanel, remote_desktop_row);
+   gtk_widget_class_bind_template_child (widget_class, CcSystemPanel, users_row);
++  gtk_widget_class_bind_template_child (widget_class, CcSystemPanel, default_boot_group);
++  gtk_widget_class_bind_template_child (widget_class, CcSystemPanel, default_boot_row);
+   gtk_widget_class_bind_template_child (widget_class, CcSystemPanel, software_updates_group);
+ 
+   gtk_widget_class_bind_template_callback (widget_class, cc_system_page_open_software_update);
+   gtk_widget_class_bind_template_callback (widget_class, on_secure_shell_row_clicked);
++  gtk_widget_class_bind_template_callback (widget_class, on_default_boot_mapped);
++  gtk_widget_class_bind_template_callback (widget_class, on_default_boot_selected);
+ 
+   g_type_ensure (CC_TYPE_ABOUT_PAGE);
+   g_type_ensure (CC_TYPE_DATE_TIME_PAGE);
+@@ -165,6 +292,17 @@
+   g_resources_register (cc_system_get_resource ());
+   gtk_widget_init_template (GTK_WIDGET (self));
+ 
++  if (g_file_test ("/usr/local/sbin/caihong-boot", G_FILE_TEST_IS_EXECUTABLE))
++    {
++      const char * const systems[] = { _("Debian"), _("OxygenOS"), NULL };
++      g_autoptr(GtkStringList) model = gtk_string_list_new (systems);
++
++      self->updating_default_boot = TRUE;
++      adw_combo_row_set_model (self->default_boot_row, G_LIST_MODEL (model));
++      show_default_boot (self, NULL);
++      gtk_widget_set_visible (GTK_WIDGET (self->default_boot_group), TRUE);
++    }
++
+   service_state = cc_get_service_state (REMOTE_DESKTOP_SERVICE, G_BUS_TYPE_SYSTEM);
+   /* Hide the remote-desktop page if the g-r-d service is either "masked", "static", or "not-found". */
+   gtk_widget_set_visible (GTK_WIDGET (self->remote_desktop_row), service_state == CC_SERVICE_STATE_ENABLED ||
+--- a/panels/system/cc-system-panel.ui
++++ b/panels/system/cc-system-panel.ui
+@@ -84,6 +84,18 @@
+                   </object>
+                 </child>
+                 <child>
++                  <object class="AdwPreferencesGroup" id="default_boot_group">
++                    <property name="visible">False</property>
++                    <child>
++                      <object class="AdwComboRow" id="default_boot_row">
++                        <property name="title" translatable="yes">Default Boot System</property>
++                        <signal name="map" handler="on_default_boot_mapped" object="CcSystemPanel" swapped="yes"/>
++                        <signal name="notify::selected" handler="on_default_boot_selected" object="CcSystemPanel" swapped="yes"/>
++                      </object>
++                    </child>
++                  </object>
++                </child>
++                <child>
+                   <!-- Software Updates -->
+                   <object class="AdwPreferencesGroup" id="software_updates_group">
+                     <property name="visible">False</property>
+--- a/panels/system/meson.build
++++ b/panels/system/meson.build
+@@ -96,6 +96,7 @@
+   libgtop2,
+   liblanguage_dep,
+   libsecret_dep,
++  json_glib_dep,
+   krb_dep,
+   polkit_gobject_dep,
+   pwquality_dep,
+--- a/panels/power/cc-power-panel.c
++++ b/panels/power/cc-power-panel.c
+@@ -50,6 +50,9 @@
+   GtkListBox        *battery_listbox;
+   AdwSwitchRow      *battery_percentage_row;
+   AdwPreferencesGroup *battery_section;
++  AdwActionRow   *battery_health_row;
++  AdwActionRow   *battery_capacity_row;
++  AdwPreferencesGroup *battery_details_section;
+   AdwSwitchRow      *blank_screen_switch_row;
+   CcNumberRow       *blank_screen_delay_row;
+   AdwPreferencesGroup *blank_screen_group;
+@@ -228,6 +231,56 @@
+   gtk_widget_set_visible (GTK_WIDGET (self->power_saving_group), visible);
+ 
+   ensure_power_saving_title (self);
++}
++
++static void
++update_battery_details (CcPowerPanel *self,
++                        UpDevice     *device)
++{
++  g_autofree char *native_path = NULL;
++  g_autofree char *charge = NULL;
++  g_autofree char *health_text = NULL;
++  g_autofree char *capacity_text = NULL;
++  gdouble health;
++  gdouble full_energy;
++  gdouble design_energy;
++  guint64 design_charge;
++
++  g_object_get (device,
++                "native-path", &native_path,
++                "capacity", &health,
++                "energy-full", &full_energy,
++                "energy-full-design", &design_energy,
++                NULL);
++
++  if (full_energy > 0 && design_energy > 0 && health > 0 && health <= 100)
++    {
++      /* Translators: the percentage of original battery capacity that remains. */
++      health_text = g_strdup_printf (_("%.0f%%"), health);
++      adw_action_row_set_subtitle (self->battery_health_row, health_text);
++    }
++
++  if (g_strcmp0 (native_path, "qcom-battmgr-bat") == 0 &&
++      g_file_get_contents ("/sys/class/power_supply/qcom-battmgr-bat/charge_full_design",
++                           &charge, NULL, NULL) &&
++      g_ascii_string_to_unsigned (g_strstrip (charge), 10, 1, G_MAXUINT, &design_charge, NULL))
++    {
++      /* Translators: battery design charge in milliampere-hours. */
++      capacity_text = g_strdup_printf (_("%.0f mAh"), design_charge / 1000.0);
++    }
++  else if (design_energy > 0)
++    {
++      /* Translators: battery design energy in watt-hours. */
++      capacity_text = g_strdup_printf (_("%.1f Wh"), design_energy);
++    }
++
++  if (capacity_text != NULL)
++    adw_action_row_set_subtitle (self->battery_capacity_row, capacity_text);
++
++  gtk_widget_set_visible (GTK_WIDGET (self->battery_health_row), health_text != NULL);
++  gtk_widget_set_visible (GTK_WIDGET (self->battery_capacity_row), capacity_text != NULL);
++  gtk_widget_set_visible (GTK_WIDGET (self->battery_details_section),
++                          health_text != NULL || capacity_text != NULL);
+ }
+ 
+ static void
+@@ -243,6 +296,7 @@
+ 
+   gtk_list_box_remove_all (self->battery_listbox);
+   gtk_widget_set_visible (GTK_WIDGET (self->battery_section), FALSE);
++  gtk_widget_set_visible (GTK_WIDGET (self->battery_details_section), FALSE);
+ 
+   gtk_widget_set_visible (GTK_WIDGET (self->battery_charging_section), FALSE);
+   gtk_list_box_remove_all (self->device_listbox);
+@@ -332,6 +386,7 @@
+       else if (kind == UP_DEVICE_KIND_BATTERY && is_power_supply && !on_ups && n_batteries == 1)
+         {
+           add_battery (self, device, TRUE);
++          update_battery_details (self, device);
+         }
+       else if (kind == UP_DEVICE_KIND_BATTERY && is_power_supply)
+         {
+@@ -1302,6 +1357,9 @@
+   gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_listbox);
+   gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_percentage_row);
+   gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_section);
++  gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_details_section);
++  gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_health_row);
++  gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_capacity_row);
+   gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, blank_screen_delay_row);
+   gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, blank_screen_group);
+   gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, blank_screen_switch_row);
+--- a/panels/power/cc-power-panel.ui
++++ b/panels/power/cc-power-panel.ui
+@@ -69,8 +69,24 @@
+                                 <style>
+                                   <class name="boxed-list"/>
+                                 </style>
++                              </object>
++                            </child>
++                          </object>
++                        </child>
++                        <child>
++                          <object class="AdwPreferencesGroup" id="battery_details_section">
++                            <property name="title" translatable="yes">Battery Details</property>
++                            <property name="visible">False</property>
++                            <child>
++                              <object class="AdwActionRow" id="battery_health_row">
++                                <property name="title" translatable="yes">Battery Health</property>
+                               </object>
+                             </child>
++                            <child>
++                              <object class="AdwActionRow" id="battery_capacity_row">
++                                <property name="title" translatable="yes">Design Capacity</property>
++                              </object>
++                            </child>
+                           </object>
+                         </child>
+                         <child>

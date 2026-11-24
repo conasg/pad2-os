@@ -1,0 +1,119 @@
+From: caihong-boot
+Subject: [PATCH] ipa: simple: awb: illuminant-curve constraint and warm-light rendering
+
+On caihong, grey world under a warm lamp chose R 0.76 / B 2.89 against the calibrated
+curve's 1.00 / 2.20 at 2800 K: a blue cast. With "curve: true" the grey-world estimate
+is replaced by the closest point of colourGains (log-gain distance), and "warmth" keeps
+part of a warm illuminant's colour below "warmth-ct" (0 for both sensors: the curve alone
+already renders lamp light warm; 0.3 looked orange).
+--- a/src/ipa/simple/algorithms/awb.cpp
++++ b/src/ipa/simple/algorithms/awb.cpp
+@@ -9,6 +9,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <limits>
+ #include <map>
+ #include <numeric>
+ #include <stdint.h>
+@@ -148,6 +149,14 @@
+ 	if (smoothing_ <= 0.0f || smoothing_ > 1.0f)
+ 		return -EINVAL;
+ 
++	/* caihong: optional illuminant-curve constraint and warm-light rendering. */
++	curve_ = tuningData["curve"].get<bool>(false);
++	warmth_ = tuningData["warmth"].get<float>(0.0f);
++	warmthCt_ = tuningData["warmth-ct"].get<unsigned int>(5000);
++	if (warmth_ < 0.0f || warmth_ > 1.0f ||
++	    warmthCt_ <= kMinColourTemperature || warmthCt_ > kMaxColourTemperature)
++		return -EINVAL;
++
+ 	const ValueNode &calibration = tuningData["calibration"];
+ 	if (calibration) {
+ 		auto nvmem = calibration["nvmem"].get<std::string>();
+@@ -372,11 +381,48 @@
+ 	 * Calculate red and blue gains for AWB.
+ 	 * Clamp max gain at 4.0, this also avoids 0 division.
+ 	 */
+-	const RGB<float> target{ {
++	RGB<float> target{ {
+ 		sum.r() <= sum.g() / 4 ? 4.0f : static_cast<float>(sum.g()) / sum.r(),
+ 		1.0,
+ 		sum.b() <= sum.g() / 4 ? 4.0f : static_cast<float>(sum.g()) / sum.b(),
+ } };
++
++	if (curve_) {
++		/*
++		 * Grey world alone neutralises the whole scene, over-correcting
++		 * warm light and scenes dominated by one colour. Use the closest
++		 * point of the calibrated illuminant curve (log-gain distance)
++		 * instead, then keep part of a warm illuminant's colour.
++		 */
++		unsigned int bestCt = kDefaultColourTemperature;
++		double bestDist = std::numeric_limits<double>::max();
++		for (unsigned int ct = kMinColourTemperature;
++		     ct <= kMaxColourTemperature; ct += 50) {
++			const RGB<float> g = *gainsFromTemperature(ct);
++			const double dr = std::log(target.r() / g.r());
++			const double db = std::log(target.b() / g.b());
++			const double dist = dr * dr + db * db;
++			if (dist < bestDist) {
++				bestDist = dist;
++				bestCt = ct;
++			}
++		}
++
++		RGB<float> curveGains = *gainsFromTemperature(bestCt);
++		if (warmth_ > 0.0f && bestCt < warmthCt_) {
++			const float w = warmth_ *
++				std::min(1.0f, static_cast<float>(warmthCt_ - bestCt) /
++						       (warmthCt_ - kMinColourTemperature));
++			const RGB<float> ref = *gainsFromTemperature(warmthCt_);
++			curveGains.r() = std::pow(curveGains.r(), 1.0f - w) * std::pow(ref.r(), w);
++			curveGains.b() = std::pow(curveGains.b(), 1.0f - w) * std::pow(ref.b(), w);
++		}
++
++		LOG(IPASoftAwb, Debug)
++			<< "grey world " << target << " -> curve " << bestCt
++			<< " K " << curveGains;
++		target = curveGains;
++	}
+ 	auto &gains = context.activeState.awb.gains;
+ 	const float maxDelta = std::max(std::abs(target.r() - gains.r()),
+ 					std::abs(target.b() - gains.b()));
+--- a/src/ipa/simple/algorithms/awb.h
++++ b/src/ipa/simple/algorithms/awb.h
+@@ -61,6 +61,9 @@
+ 	Interpolator<Vector<double, 2>> calibrationGains_;
+ 	bool calibrated_ = false;
+ 	float smoothing_ = 0.18f;
++	bool curve_ = false;
++	float warmth_ = 0.0f;
++	unsigned int warmthCt_ = 5000;
+ };
+ 
+ } /* namespace ipa::soft::algorithms */
+--- a/src/ipa/simple/data/sc1320cs.yaml
++++ b/src/ipa/simple/data/sc1320cs.yaml
+@@ -7,6 +7,9 @@
+       blackLevel: 4096
+   - Awb:
+       smoothing: 0.18
++      curve: true
++      warmth: 0.0
++      warmth-ct: 5000
+       calibration:
+         nvmem: sc1320cs-eeprom
+         records:
+--- a/src/ipa/simple/data/sc820cs.yaml
++++ b/src/ipa/simple/data/sc820cs.yaml
+@@ -7,6 +7,9 @@
+       blackLevel: 4096
+   - Awb:
+       smoothing: 0.18
++      curve: true
++      warmth: 0.0
++      warmth-ct: 5000
+       calibration:
+         nvmem: sc820cs-otp
+         records:

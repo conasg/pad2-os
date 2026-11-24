@@ -1,0 +1,24 @@
+--- a/plugins/power/test.py
++++ b/plugins/power/test.py
+@@ -467,6 +467,21 @@
+                 dbus_interface='org.gnome.SessionManager')
+ 
+ class PowerPluginTestScreensaverNoblank(PowerPluginBase):
++    def test_explicit_blank_cancels_temporary_wake(self):
++        """A manual blank must survive the previous wake's15-second timer."""
++        self.settings_session['idle-delay'] = 0
++        Gio.Settings.sync()
++        self.obj_screensaver.EmitSignal('org.gnome.ScreenSaver',
++                'WakeUpScreen', '', [],
++                dbus_interface='org.freedesktop.DBus.Mock')
++        self.check_unblank(2)
++        self.obj_screensaver.SetActive(True)
++        self.check_blank(2)
++        self.check_no_unblank(gsdpowerconstants.POWER_UP_TIME_ON_AC + 2)
++        # Cancelling the old timer must not prevent an ordinary subsequent wake.
++        self.reset_idle_timer()
++        self.check_unblank(2)
++
+     def test_screensaver_no_unblank(self):
+         '''Ensure the screensaver is not unblanked for new inhibitors.'''
+ 

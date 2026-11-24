@@ -1,0 +1,43 @@
+From: caihong-boot
+Subject: [PATCH] pipeline: simple: caihong: hardware AWB warmth and AE target as stock
+
+Stock OxygenOS photos of the same lamp-lit scenes keep R/G ~1.12-1.15 and B/G ~0.5-0.66;
+ours had ~1.10/0.85. Full-warmth targets now red +12%, blue -38%; AE mean 110 -> 120.
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1975,7 +1975,7 @@
+ 	static constexpr unsigned int kSampleStep = 16;
+ 	/* caihong: the BPS output is full-range with black subtracted and gamma on. */
+ 	static constexpr double kBlackLevel = 0.0;
+-	static constexpr double kTargetMean = 110.0;
++	static constexpr double kTargetMean = 120.0;
+ 	static constexpr double kTargetTolerance = 8.0;
+ 	static constexpr double kMaximumStep = 2.0;
+ 
+@@ -2097,10 +2097,12 @@
+ 	 * caihong: keep some warmth under warm light instead of a strict grey
+ 	 * target. The warmth index is how far the balance has moved towards
+ 	 * tungsten (log(blue/red) of ~1.87 at ~2500 K against the 5100 K vendor
+-	 * gains); at full warmth red ends ~8% above green and blue ~8% below.
++	 * gains). At full warmth the targets match stock OxygenOS photos of the
++	 * same lamp-lit scene (R/G ~1.12, B/G ~0.62, measured 2026-10-27).
+ 	 */
+ 	static constexpr double kWarmthLogRange = 1.87;
+-	static constexpr double kWarmth = 0.08;
++	static constexpr double kWarmthRed = 0.12;
++	static constexpr double kWarmthBlue = 0.38;
+ 
+ 	if (!hardwareAwbEnabled_)
+ 		return;
+@@ -2198,8 +2200,8 @@
+ 	const double warmIndex = std::clamp(
+ 		std::log(static_cast<double>(hardwareAwbBlue_) / hardwareAwbRed_) /
+ 			kWarmthLogRange, 0.0, 1.0);
+-	const double redTarget = 1.0 + kWarmth * warmIndex;
+-	const double blueTarget = 1.0 - kWarmth * warmIndex;
++	const double redTarget = 1.0 + kWarmthRed * warmIndex;
++	const double blueTarget = 1.0 - kWarmthBlue * warmIndex;
+ 
+ 	const double red = meanY + 1.402 * (meanV - 128.0);
+ 	const double green = meanY - 0.344136 * (meanU - 128.0) -

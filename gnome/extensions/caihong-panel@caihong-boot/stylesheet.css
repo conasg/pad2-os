@@ -1,0 +1,28 @@
+/*
+ * Keep the icons clear of the curved bezel, while extending the end buttons'
+ * hover/pressed backgrounds all the way to the physical display edges.
+ * Logical pixels (200 % scale: 1 px here = 2 panel pixels).
+ */
+#panel {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+#panel .panel-button#panelActivities {
+  border-radius: 0 999px 999px 0;
+  border-left-width: 0;
+}
+
+#panel .panel-button#panelActivities > StBoxLayout {
+  padding-left: 15px;
+}
+
+/* Each status button lives in a StBin. Only the last bin touches the bezel. */
+#panel #panelRight > StBin:last-child > .panel-button {
+  border-radius: 999px 0 0 999px;
+  border-right-width: 0;
+}
+
+#panel #panelRight > StBin:last-child > .panel-button > StBoxLayout {
+  padding-right: 15px;
+}

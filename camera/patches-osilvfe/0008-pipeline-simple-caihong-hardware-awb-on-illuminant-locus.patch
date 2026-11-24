@@ -1,0 +1,216 @@
+From: caihong-boot <caihong@localhost>
+Subject: [PATCH] pipeline: simple: caihong: hardware AWB on the illuminant locus
+
+Osilvfe's chroma AWB for the BPS is grey world on near-neutral output pixels, which
+neutralises a warm lamp completely (the soft IPA's grey world even overshot to blue,
+caihong 0001). As in 0001, constrain the result to the calibrated illuminant curve:
+colourGains of the simple IPA tuning file (<IPA_CONFIG_DIR>/simple/<model>.yaml),
+relative to the gains at "hardware-reference-ct". red_balance/blue_balance multiply the
+BPS driver's fixed vendor gains, calibrated at 5100 K (SC1320CS) and 5200 K (SC820CS),
+which are the defaults (5000 K for other sensors). Each AWB step is projected onto that
+polyline in log(R)/log(B). "hardware-curve: false" in the Awb block turns it off; without
+a tuning file the AWB is unconstrained as before.
+---
+ src/libcamera/pipeline/simple/simple.cpp | 147 ++++++++++++++++++++++-
+ 1 file changed, 141 insertions(+), 6 deletions(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 0f04337d..0a70f6c4 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include <linux/media-bus-format.h>
+ 
++#include <libcamera/base/file.h>
+ #include <libcamera/base/log.h>
+ #include <libcamera/base/utils.h>
+ 
+@@ -59,6 +60,7 @@
+ #include "libcamera/internal/software_isp/software_isp.h"
+ #include "libcamera/internal/v4l2_subdevice.h"
+ #include "libcamera/internal/v4l2_videodevice.h"
++#include "libcamera/internal/yaml_parser.h"
+ 
+ namespace libcamera {
+ 
+@@ -336,6 +338,8 @@ public:
+ 	void clearIncompleteRequests();
+ 	void resetHardwareAe();
+ 	void resetHardwareAwb();
++	void loadHardwareAwbLocus();
++	void constrainHardwareAwb(int32_t *red, int32_t *blue) const;
+ 	int handleFocusControls(Request *request);
+ 	void updateAutoFocus(Request *request, const ControlList &metadata);
+ 	int handleFlashControls(Request *request);
+@@ -430,6 +434,8 @@ public:
+ 	int32_t hardwareAwbRed_ = 1024;
+ 	int32_t hardwareAwbBlue_ = 1024;
+ 	bool hardwareConverter_ = false;
++	/* caihong: illuminant locus for the hardware AWB, log(R), log(B) gains. */
++	std::vector<std::pair<double, double>> hardwareAwbLocus_;
+ 	std::unique_ptr<SoftwareIsp> swIsp_;
+ 	SimpleFrames frameInfo_;
+ 	std::map<uint32_t, ControlList> sensorControls_;
+@@ -742,6 +748,7 @@ int SimpleCameraData::init()
+ 			<< "Using hardware converter " << pipe->converterDeviceNode()
+ 			<< " with output-luma AE and chroma AWB";
+ 		hardwareAwbEnabled_ = true;
++		loadHardwareAwbLocus();
+ 
+ 		const ControlInfoMap &sensorControls = sensor_->controls();
+ 		auto exposure = sensorControls.find(V4L2_CID_EXPOSURE);
+@@ -1811,6 +1818,135 @@ int SimpleCameraData::setHardwareAwbControls(int32_t red, int32_t blue)
+ 	return applied ? 0 : -EINVAL;
+ }
+ 
++/*
++ * caihong: the chroma AWB below is grey world on near-neutral output pixels.
++ * Under a warm lamp that neutralises the lamp's colour completely (and in the
++ * soft IPA it over-corrected towards blue, see Awb "curve"). Constrain the
++ * BPS balance to the sensor's calibrated illuminant locus instead: the
++ * colourGains of the simple IPA tuning file, taken relative to the gains at
++ * "hardware-reference-ct", the colour temperature the BPS driver's built-in
++ * gains (which red_balance/blue_balance multiply) were calibrated for. Disabled with
++ * "hardware-curve: false" in the Awb block, or when no tuning is found.
++ */
++void SimpleCameraData::loadHardwareAwbLocus()
++{
++	hardwareAwbLocus_.clear();
++
++	const std::string name = sensor_->model() + ".yaml";
++	std::string path;
++	for (const auto &dir : utils::split(IPA_CONFIG_DIR, ":")) {
++		std::string candidate = dir + "/simple/" + name;
++		if (std::filesystem::is_regular_file(candidate)) {
++			path = candidate;
++			break;
++		}
++	}
++	if (path.empty()) {
++		LOG(SimplePipeline, Info)
++			<< "No simple IPA tuning for " << sensor_->model()
++			<< ", hardware AWB is unconstrained";
++		return;
++	}
++
++	File file(path);
++	if (!file.open(File::OpenModeFlag::ReadOnly))
++		return;
++	std::unique_ptr<ValueNode> root = YamlParser::parse(file);
++	if (!root)
++		return;
++
++	const ValueNode *awb = nullptr;
++	for (const ValueNode &algo : (*root)["algorithms"].asList()) {
++		if (algo.contains("Awb")) {
++			awb = &algo["Awb"];
++			break;
++		}
++	}
++	if (!awb || !(*awb)["hardware-curve"].get<bool>(true))
++		return;
++
++	std::map<unsigned int, std::pair<double, double>> curve;
++	for (const ValueNode &point : (*awb)["colourGains"].asList()) {
++		std::optional<unsigned int> ct = point["ct"].get<unsigned int>();
++		std::optional<std::vector<double>> gains =
++			point["gains"].get<std::vector<double>>();
++		if (!ct || !gains || gains->size() != 2 ||
++		    (*gains)[0] <= 0.0 || (*gains)[1] <= 0.0)
++			return;
++		curve[*ct] = { (*gains)[0], (*gains)[1] };
++	}
++	if (curve.size() < 2)
++		return;
++
++	/*
++	 * Gains at the reference colour temperature, interpolated in CT. The
++	 * BPS driver's fixed gains and CCM are the vendor's 5100 K (SC1320CS)
++	 * and 5200 K (SC820CS) calibration.
++	 */
++	unsigned int defaultRefCt = 5000;
++	if (sensor_->model() == "sc1320cs")
++		defaultRefCt = 5100;
++	else if (sensor_->model() == "sc820cs")
++		defaultRefCt = 5200;
++	const unsigned int refCt =
++		(*awb)["hardware-reference-ct"].get<unsigned int>(defaultRefCt);
++	auto upper = curve.lower_bound(refCt);
++	if (upper == curve.begin())
++		++upper;
++	if (upper == curve.end())
++		--upper;
++	auto lower = std::prev(upper);
++	const double t = std::clamp((static_cast<double>(refCt) - lower->first) /
++				    (upper->first - lower->first), 0.0, 1.0);
++	const double refRed = lower->second.first +
++			      t * (upper->second.first - lower->second.first);
++	const double refBlue = lower->second.second +
++			       t * (upper->second.second - lower->second.second);
++
++	for (const auto &[ct, gains] : curve)
++		hardwareAwbLocus_.emplace_back(std::log(gains.first / refRed),
++					       std::log(gains.second / refBlue));
++
++	LOG(SimplePipeline, Info)
++		<< "Hardware AWB constrained to the colourGains locus of " << path
++		<< " (" << curve.size() << " points, reference " << refCt << " K)";
++}
++
++void SimpleCameraData::constrainHardwareAwb(int32_t *red, int32_t *blue) const
++{
++	static constexpr double kBalanceUnit = 1024.0;
++
++	if (hardwareAwbLocus_.size() < 2)
++		return;
++
++	const double r = std::log(*red / kBalanceUnit);
++	const double b = std::log(*blue / kBalanceUnit);
++	double bestDistance = std::numeric_limits<double>::max();
++	double bestR = r;
++	double bestB = b;
++
++	for (size_t i = 0; i + 1 < hardwareAwbLocus_.size(); ++i) {
++		const auto &[r0, b0] = hardwareAwbLocus_[i];
++		const auto &[r1, b1] = hardwareAwbLocus_[i + 1];
++		const double dr = r1 - r0;
++		const double db = b1 - b0;
++		const double length = dr * dr + db * db;
++		double t = length > 0.0 ? ((r - r0) * dr + (b - b0) * db) / length : 0.0;
++		t = std::clamp(t, 0.0, 1.0);
++		const double pr = r0 + t * dr;
++		const double pb = b0 + t * db;
++		const double distance = (r - pr) * (r - pr) + (b - pb) * (b - pb);
++		if (distance < bestDistance) {
++			bestDistance = distance;
++			bestR = pr;
++			bestB = pb;
++		}
++	}
++
++	*red = std::lround(kBalanceUnit * std::exp(bestR));
++	*blue = std::lround(kBalanceUnit * std::exp(bestB));
++}
++
+ void SimpleCameraData::resetHardwareAwb()
+ {
+ 	static constexpr int32_t kBalanceUnit = 1024;
+@@ -2067,12 +2203,11 @@ void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)
+ 	const double blueStep = std::clamp(
+ 		1.0 + (green / blue - 1.0) * kAdaptation,
+ 		kMinimumStep, kMaximumStep);
+-	const int32_t nextRed = std::clamp<int32_t>(
+-		std::lround(hardwareAwbRed_ * redStep),
+-		kBalanceMinimum, kBalanceMaximum);
+-	const int32_t nextBlue = std::clamp<int32_t>(
+-		std::lround(hardwareAwbBlue_ * blueStep),
+-		kBalanceMinimum, kBalanceMaximum);
++	int32_t nextRed = std::lround(hardwareAwbRed_ * redStep);
++	int32_t nextBlue = std::lround(hardwareAwbBlue_ * blueStep);
++	constrainHardwareAwb(&nextRed, &nextBlue);
++	nextRed = std::clamp<int32_t>(nextRed, kBalanceMinimum, kBalanceMaximum);
++	nextBlue = std::clamp<int32_t>(nextBlue, kBalanceMinimum, kBalanceMaximum);
+ 
+ 	if (nextRed == hardwareAwbRed_ && nextBlue == hardwareAwbBlue_)
+ 		return;

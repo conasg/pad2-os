@@ -1,0 +1,32 @@
+From: caihong-boot
+Subject: [PATCH] pipeline: simple: caihong: no continuous AF by default for now
+
+Owner review 2026-10-27: on the BPS path the AF parked the lens at ~950 (blurred). Keep the
+AF code, but leave the lens at the driver default unless the application asks for AF.
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1075,6 +1075,13 @@
+ 	metadata.set(controls::AfState, afState_);
+ 	metadata.set(controls::draft::FocusAbsolute, focusPosition_);
+ }
++
++/*
++ * caihong: continuous AF by default is off until the BPS-path FoM is reliable
++ * (owner review 2026-10-27: it parked the lens at ~950, blurred). The lens
++ * then stays at the driver default (336), sharp from ~0.5 m to far.
++ */
++static constexpr bool kDefaultContinuousAf = false;
+ 
+ int SimpleCameraData::handleFocusControls(Request *request)
+ {
+@@ -1091,7 +1098,8 @@
+ 	 */
+ 	if (mode || requestedPosition)
+ 		afModeChosen_ = true;
+-	if (!afModeChosen_ && afMode_ == controls::AfModeManual) {
++	if (kDefaultContinuousAf && !afModeChosen_ &&
++	    afMode_ == controls::AfModeManual) {
+ 		afModeChosen_ = true;
+ 		afMode_ = controls::AfModeContinuous;
+ 		cancelAutoFocus();

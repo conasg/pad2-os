@@ -1,0 +1,9 @@
+Package: caihong-camera
+Version: 0.1~20261031.8
+Architecture: arm64
+Maintainer: Caihong camera project <caihong@localhost>
+Depends: python3 (>= 3.13), python3 (<< 3.14), python3-gi, gir1.2-gtk-4.0, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-tools, libegl1, libgles2, libc6, libgcc-s1, libstdc++6, libgnutls30t64, libudev1, libyaml-0-2
+Description: OnePlus Pad 2 hardware camera application and userspace
+ Standard libcamera photo and video controls, GPU preview and hardware H264
+ recording. Requires the matching qualified camera kernel and extracted device
+ firmware profiles. This candidate does not install or alter boot partitions.

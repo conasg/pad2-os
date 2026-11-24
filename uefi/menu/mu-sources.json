@@ -1,0 +1,279 @@
+{
+  "allMappedSourcesEqual": true,
+  "sources": [
+    {
+      "snapshot": "GraphicsConsole.c",
+      "builder": "Mu_Basecore/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.c",
+      "snapshotSHA256": "5a037b20557c5680951ed5c028569bc8b4382f2ff3e79f55bad962c8781ad350",
+      "builderSHA256": "5a037b20557c5680951ed5c028569bc8b4382f2ff3e79f55bad962c8781ad350",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2ConsoleScale.h",
+      "builder": "Mu_Basecore/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/Pad2ConsoleScale.h",
+      "snapshotSHA256": "425a3cae410d000bb2c17ee4766aa1890dc122dc3b48011c9b7193680740dc3e",
+      "builderSHA256": "425a3cae410d000bb2c17ee4766aa1890dc122dc3b48011c9b7193680740dc3e",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2DxeTrace.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2DxeTrace.h",
+      "snapshotSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "builderSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2Font.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2Font.h",
+      "snapshotSHA256": "56536a61bbf150d2d2aeb4c9d38f8e92e443b338c7536c229d5229ce2af81ae4",
+      "builderSHA256": "56536a61bbf150d2d2aeb4c9d38f8e92e443b338c7536c229d5229ce2af81ae4",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2JumpAndroid.S",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2JumpAndroid.S",
+      "snapshotSHA256": "d9d77ec5af6eafbefdd5d2504381250ce2e28b28768968f8ac7bc08dd62b0a2a",
+      "builderSHA256": "d9d77ec5af6eafbefdd5d2504381250ce2e28b28768968f8ac7bc08dd62b0a2a",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2Keys.c",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2Keys.c",
+      "snapshotSHA256": "9f560536d9df46db73471e2a5185b3c179eaf3fe398453709812dd0c0955a174",
+      "builderSHA256": "9f560536d9df46db73471e2a5185b3c179eaf3fe398453709812dd0c0955a174",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2Markers.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2Markers.h",
+      "snapshotSHA256": "f9fa393a1d32781658c145519b30c4dde8897f6844355691c9bf9d135217b710",
+      "builderSHA256": "f9fa393a1d32781658c145519b30c4dde8897f6844355691c9bf9d135217b710",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2MenuPolicy.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2MenuPolicy.h",
+      "snapshotSHA256": "f9a2ede70448b6f39e66f2dba03785545f7f82dac7debc9a46f065aab797a27a",
+      "builderSHA256": "f9a2ede70448b6f39e66f2dba03785545f7f82dac7debc9a46f065aab797a27a",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2MenuRender.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2MenuRender.h",
+      "snapshotSHA256": "da3bb96b0ba919064b852daba5d0688d4f6a14f33b25d1c2423d71b8e9d8eca1",
+      "builderSHA256": "da3bb96b0ba919064b852daba5d0688d4f6a14f33b25d1c2423d71b8e9d8eca1",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2Payload.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2Payload.h",
+      "snapshotSHA256": "e0aae5761b5c83f8e6f158bc04aad1cdb4a2bfb7507e06f70a03bda83eb07ac3",
+      "builderSHA256": "e0aae5761b5c83f8e6f158bc04aad1cdb4a2bfb7507e06f70a03bda83eb07ac3",
+      "equal": true
+    },
+    {
+      "snapshot": "Pad2RamBoot.c",
+      "builder": "Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/Pad2RamBoot.c",
+      "snapshotSHA256": "22656484059d0e6ba51aea1845ba0371e313de0c7fd7553490ba68b81095d0b2",
+      "builderSHA256": "22656484059d0e6ba51aea1845ba0371e313de0c7fd7553490ba68b81095d0b2",
+      "equal": true
+    },
+    {
+      "snapshot": "Resources/Configs/caihong.toml",
+      "builder": "Resources/Configs/caihong.toml",
+      "snapshotSHA256": "02a751af5521a105cc42c692564adc899ca9a824ed5afffbe62e9e954b0c9ba9",
+      "builderSHA256": "02a751af5521a105cc42c692564adc899ca9a824ed5afffbe62e9e954b0c9ba9",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/AArch64/ArchSec.c",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c",
+      "snapshotSHA256": "900d8d655eeb7422b6ff8b055b7941d96d35fc6c520bf07e37613a474bb6d771",
+      "builderSHA256": "900d8d655eeb7422b6ff8b055b7941d96d35fc6c520bf07e37613a474bb6d771",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/AArch64/Exception.S",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/AArch64/Exception.S",
+      "snapshotSHA256": "6cbd46db3d3c5cab457d93271b4eba7c0bdff6be2a8b1d5c3d71f3b17584eed2",
+      "builderSHA256": "6cbd46db3d3c5cab457d93271b4eba7c0bdff6be2a8b1d5c3d71f3b17584eed2",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/AArch64/Helper.S",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S",
+      "snapshotSHA256": "275a611151a43d7776c965b613d1b0bb712d63ba81a8b6b616f26c4c42d13ac9",
+      "builderSHA256": "275a611151a43d7776c965b613d1b0bb712d63ba81a8b6b616f26c4c42d13ac9",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/AArch64/ModuleEntryPoint.S",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S",
+      "snapshotSHA256": "5a983315de4c8faf6da989875c4f62b18057661221ec269926b148539b1f4a37",
+      "builderSHA256": "5a983315de4c8faf6da989875c4f62b18057661221ec269926b148539b1f4a37",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/Pad2DxeTrace.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/Pad2DxeTrace.h",
+      "snapshotSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "builderSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/Pad2Markers.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/Pad2Markers.h",
+      "snapshotSHA256": "f9fa393a1d32781658c145519b30c4dde8897f6844355691c9bf9d135217b710",
+      "builderSHA256": "f9fa393a1d32781658c145519b30c4dde8897f6844355691c9bf9d135217b710",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/Pad2Payload.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/Pad2Payload.h",
+      "snapshotSHA256": "e0aae5761b5c83f8e6f158bc04aad1cdb4a2bfb7507e06f70a03bda83eb07ac3",
+      "builderSHA256": "e0aae5761b5c83f8e6f158bc04aad1cdb4a2bfb7507e06f70a03bda83eb07ac3",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/Sec.c",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/Sec.c",
+      "snapshotSHA256": "c4c94b14eb09895edc70dec5d11c3e9496a36264b98700caf47cf68555f1b615",
+      "builderSHA256": "c4c94b14eb09895edc70dec5d11c3e9496a36264b98700caf47cf68555f1b615",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/Sec.h",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/Sec.h",
+      "snapshotSHA256": "614b0416843e46abd57e7c9ba72b8ea3a9ded4802e3e07d474c6ea2583a88784",
+      "builderSHA256": "614b0416843e46abd57e7c9ba72b8ea3a9ded4802e3e07d474c6ea2583a88784",
+      "equal": true
+    },
+    {
+      "snapshot": "Sec/Sec.inf",
+      "builder": "Silicon/Silicium/SiliciumPkg/Sec/Sec.inf",
+      "snapshotSHA256": "a340343850e43c28ecca533a2623590ddef3513219848157353a02821458e9f3",
+      "builderSHA256": "a340343850e43c28ecca533a2623590ddef3513219848157353a02821458e9f3",
+      "equal": true
+    },
+    {
+      "snapshot": "basecore-added/EmbeddedPkg/Library/PrePiLib/Pad2DxeTrace.h",
+      "builder": "Mu_Basecore/EmbeddedPkg/Library/PrePiLib/Pad2DxeTrace.h",
+      "snapshotSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "builderSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "equal": true
+    },
+    {
+      "snapshot": "basecore-added/MdeModulePkg/Core/Dxe/Dispatcher/Pad2DxeTrace.h",
+      "builder": "Mu_Basecore/MdeModulePkg/Core/Dxe/Dispatcher/Pad2DxeTrace.h",
+      "snapshotSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "builderSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "equal": true
+    },
+    {
+      "snapshot": "basecore-added/MdeModulePkg/Core/Dxe/DxeMain/Pad2DxeTrace.h",
+      "builder": "Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/Pad2DxeTrace.h",
+      "snapshotSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "builderSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "equal": true
+    },
+    {
+      "snapshot": "basecore-added/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/Pad2ConsoleScale.h",
+      "builder": "Mu_Basecore/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/Pad2ConsoleScale.h",
+      "snapshotSHA256": "425a3cae410d000bb2c17ee4766aa1890dc122dc3b48011c9b7193680740dc3e",
+      "builderSHA256": "425a3cae410d000bb2c17ee4766aa1890dc122dc3b48011c9b7193680740dc3e",
+      "equal": true
+    },
+    {
+      "snapshot": "basecore-added/MdePkg/Library/DxeCoreEntryPoint/Pad2DxeTrace.h",
+      "builder": "Mu_Basecore/MdePkg/Library/DxeCoreEntryPoint/Pad2DxeTrace.h",
+      "snapshotSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "builderSHA256": "d95fa3fdf1db96c25431385a7a5aec19b4ee723e6e59f2612467331f9fef0fbf",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/DeviceBuild.py",
+      "builder": "Platforms/OnePlus/caihongPkg/DeviceBuild.py",
+      "snapshotSHA256": "20fea7a9da6c0e25213e848b2e62ef6bcf4b63ed0ea51a039176b6721a890ec2",
+      "builderSHA256": "20fea7a9da6c0e25213e848b2e62ef6bcf4b63ed0ea51a039176b6721a890ec2",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Include/APRIORI.inc",
+      "builder": "Platforms/OnePlus/caihongPkg/Include/APRIORI.inc",
+      "snapshotSHA256": "fe0ea5ecb2dd5a9c370194fcce157b813d34173ff2262c8fbbdbc9cf8dc732d7",
+      "builderSHA256": "fe0ea5ecb2dd5a9c370194fcce157b813d34173ff2262c8fbbdbc9cf8dc732d7",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Include/DXE.inc",
+      "builder": "Platforms/OnePlus/caihongPkg/Include/DXE.inc",
+      "snapshotSHA256": "53151b5e2f71521fb3c27ffb9fe30764a26e797f1f2fd5ca109af340f120d432",
+      "builderSHA256": "53151b5e2f71521fb3c27ffb9fe30764a26e797f1f2fd5ca109af340f120d432",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Include/RAW.inc",
+      "builder": "Platforms/OnePlus/caihongPkg/Include/RAW.inc",
+      "snapshotSHA256": "25a9a35a26cd0f093cc8df452ede048cef72450fe9b39412e74e600560ad4ec7",
+      "builderSHA256": "25a9a35a26cd0f093cc8df452ede048cef72450fe9b39412e74e600560ad4ec7",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c",
+      "builder": "Platforms/OnePlus/caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c",
+      "snapshotSHA256": "c9d069bc1e3e0defcc49d219a52a9cecb4acf49c8752d5859060c1172e36176e",
+      "builderSHA256": "c9d069bc1e3e0defcc49d219a52a9cecb4acf49c8752d5859060c1172e36176e",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf",
+      "builder": "Platforms/OnePlus/caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf",
+      "snapshotSHA256": "d43514ac5ee1f0758fe3bec0e73c5ff2f4f9b31e0d3546377c54e9214cc6a7b7",
+      "builderSHA256": "d43514ac5ee1f0758fe3bec0e73c5ff2f4f9b31e0d3546377c54e9214cc6a7b7",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Library/MemoryMapLib/MemoryMapLib.c",
+      "builder": "Platforms/OnePlus/caihongPkg/Library/MemoryMapLib/MemoryMapLib.c",
+      "snapshotSHA256": "9dbe0a38f8ed6f275a9de2c48f2a9a6f9fb874ca9323157e3ac65fb14621e1e0",
+      "builderSHA256": "9dbe0a38f8ed6f275a9de2c48f2a9a6f9fb874ca9323157e3ac65fb14621e1e0",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/Library/MemoryMapLib/MemoryMapLib.inf",
+      "builder": "Platforms/OnePlus/caihongPkg/Library/MemoryMapLib/MemoryMapLib.inf",
+      "snapshotSHA256": "159424f05f845ecb993029636bd30ac167784697855a654bf95c7a202a3378ae",
+      "builderSHA256": "159424f05f845ecb993029636bd30ac167784697855a654bf95c7a202a3378ae",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/__pycache__/DeviceBuild.cpython-312.pyc",
+      "builder": "Platforms/OnePlus/caihongPkg/__pycache__/DeviceBuild.cpython-312.pyc",
+      "snapshotSHA256": "f08d7e9b7a050c829297a16c59b6e097e621576782ccbd4b0de1b46606a6736b",
+      "builderSHA256": "f08d7e9b7a050c829297a16c59b6e097e621576782ccbd4b0de1b46606a6736b",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/caihong.dec",
+      "builder": "Platforms/OnePlus/caihongPkg/caihong.dec",
+      "snapshotSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "builderSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/caihong.dsc",
+      "builder": "Platforms/OnePlus/caihongPkg/caihong.dsc",
+      "snapshotSHA256": "817e1f1eeb6adfc7819d25f641335bb3073ee58c09b25a33a28ca29109422056",
+      "builderSHA256": "817e1f1eeb6adfc7819d25f641335bb3073ee58c09b25a33a28ca29109422056",
+      "equal": true
+    },
+    {
+      "snapshot": "caihongPkg/caihong.fdf",
+      "builder": "Platforms/OnePlus/caihongPkg/caihong.fdf",
+      "snapshotSHA256": "6d4612f82eb0bf5d1cc6b21bdbd0a14643eabddcc6d3dd73110c65e25ab27a10",
+      "builderSHA256": "6d4612f82eb0bf5d1cc6b21bdbd0a14643eabddcc6d3dd73110c65e25ab27a10",
+      "equal": true
+    }
+  ],
+  "note": "Repo sources as uefi/menu/make-mu-tree.sh places them in the Mu tree; build-storage-probe.py checks the tree against this before building. The __pycache__ row is skipped (generated)."
+}

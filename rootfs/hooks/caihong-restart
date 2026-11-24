@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# systemd-shutdown hook (/usr/lib/systemd/system-shutdown/): on a plain restart, leave the
+# PMIC restart reason 0x28 so the UEFI menu counts down to Linux instead of the default.
+#
+# The reason is SDAM1 byte 0x48 (PMK8550 0x7148), stored shifted left by one, as
+# Android's reboot-mode writes it. ABL reports 0x28 as oplusboot.mode=modem, which the
+# menu (v49 boot-mode policy, uefi/menu/storage/patch-boot-mode.py) takes as "Linux
+# restarted". Android's own plain restart reports "reboot" (reason 0x3E from
+# "userrequested", measured 2026-11-17), so it can't carry this; Android only reports
+# "modem" after a modem-crash restart. ABL clears the byte on every boot, so it affects
+# the next boot only.
+#
+# Writes nothing if any reason is already set (caihong-boot restart android|bootloader)
+# or the restart carries an argument (systemctl reboot ARG: the kernel's reboot-mode
+# handles it); nothing on power-off, halt or kexec. No storage is written.
+[ "$1" = reboot ] || exit 0
+[ -s /run/systemd/reboot-param ] && exit 0
+
+log() { echo "caihong-restart: $*" > /dev/kmsg 2>/dev/null; }
+
+n=/sys/bus/nvmem/devices/spmi_sdam1/nvmem
+[ "$(readlink -f /sys/bus/nvmem/devices/spmi_sdam1/of_node)" = \
+  /sys/firmware/devicetree/base/soc@0/spmi@c400000/pmic@0/nvram@7100 ] || { log "restart-reason SDAM not found"; exit 0; }
+byte() { dd if=$n bs=1 skip=$((0x48)) count=1 status=none | od -An -tx1 | tr -d ' \n'; }
+cur=$(byte)
+[ "$cur" = 00 ] || { log "restart reason already $cur; leaving it"; exit 0; }
+printf '\120' | dd of=$n bs=1 seek=$((0x48)) conv=notrunc status=none
+if [ "$(byte)" = 50 ]; then log "restart returns to Linux"; else log "restart reason not set"; fi
+exit 0

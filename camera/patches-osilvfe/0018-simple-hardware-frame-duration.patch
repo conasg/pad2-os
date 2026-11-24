@@ -1,0 +1,335 @@
+From: caihong-boot
+Subject: [PATCH] simple: honour frame duration in Caihong BPS exposure control
+
+Keep default video at the native frame period. Honour explicit slower
+FrameDurationLimits, clamp exposure to its margin, and attach delayed
+sensor timing metadata to the captured request. Software ISP is unchanged.
+
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -62,6 +62,8 @@
+ #include "libcamera/internal/v4l2_subdevice.h"
+ #include "libcamera/internal/v4l2_videodevice.h"
+ #include "libcamera/internal/yaml_parser.h"
++
++#include "hardware_frame_timing.h"
+ 
+ namespace libcamera {
+ 
+@@ -338,6 +340,10 @@
+ 	void imageBufferReady(FrameBuffer *buffer);
+ 	void clearIncompleteRequests();
+ 	void resetHardwareAe();
++	void initHardwareTiming();
++	int handleHardwareFrameDuration(const ControlList &controls, bool initial = false);
++	int queueHardwareExposure(int32_t exposure, int32_t gain, bool initial = false);
++	void writeHardwareExposureMetadata(Request *request, FrameBuffer *buffer);
+ 	void resetHardwareAwb();
+ 	void resetHardwareTintless(const Size &size);
+ 	void loadHardwareAwbLocus();
+@@ -436,6 +442,8 @@
+ 	int32_t hardwareAeIspGain_ = 1024;
+ 	bool hardwareAeIspGainSupported_ = true;
+ 	double hardwareAeLineUs_ = 0.0;
++	HardwareFrameTiming hardwareTiming_;
++	bool hardwareTimingEnabled_ = false;
+ 	bool hardwareAwbEnabled_ = false;
+ 	unsigned int hardwareAwbFramesUntilUpdate_ = 0;
+ 	int32_t hardwareAwbRed_ = 1024;
+@@ -854,6 +862,8 @@
+ 		for (PixelFormat fmt : config.outputFormats)
+ 			formats_[fmt].push_back(&config);
+ 	}
++
++	initHardwareTiming();
+ 
+ 	properties_ = sensor_->properties();
+ 
+@@ -1707,9 +1717,11 @@
+ 		}
+ 	}
+ 
+-	if (request)
++	if (request) {
+ 		request->_d()->metadata().set(controls::SensorTimestamp,
+ 					      buffer->metadata().timestamp);
++		writeHardwareExposureMetadata(request, buffer);
++	}
+ 
+ 	/*
+ 	 * Queue the captured and the request buffer to the converter or Software
+@@ -1814,6 +1826,140 @@
+ 		/* Queue the input buffer back for capture. */
+ 		video_->queueBuffer(buffer);
+ 	}
++}
++
++void SimpleCameraData::initHardwareTiming()
++{
++	/* The existing BPS AE uses Q10 gain on these two fixed-line-length modes. */
++	if (!hardwareConverter_ || !hardwareAeEnabled_ ||
++	    (sensor_->model() != "sc1320cs" && sensor_->model() != "sc820cs"))
++		return;
++
++	IPACameraSensorInfo info;
++	if (sensor_->sensorInfo(&info) || !info.pixelRate || !info.minLineLength ||
++	    info.minLineLength != info.maxLineLength ||
++	    !sensor_->controls().count(V4L2_CID_VBLANK))
++		return;
++
++	hardwareTiming_.lineUs = info.minLineLength * 1e6 / info.pixelRate;
++	hardwareTiming_.height = info.outputSize.height;
++	hardwareTiming_.minFrame = info.minFrameLength;
++	hardwareTiming_.maxFrame = info.maxFrameLength;
++	/* Driver exposure margins, in lines; independent of current VBLANK. */
++	hardwareTiming_.margin = sensor_->model() == "sc1320cs" ? 4 : 6;
++	hardwareTiming_.reset();
++	hardwareTimingEnabled_ = true;
++
++	const int64_t minimum = hardwareTiming_.duration(info.minFrameLength);
++	const int64_t maximum = hardwareTiming_.duration(info.maxFrameLength);
++	const std::array<int64_t, 2> defaults{ minimum, minimum };
++	ControlInfoMap::Map map(controlInfo_.begin(), controlInfo_.end());
++	map.emplace(&controls::FrameDurationLimits,
++		    ControlInfo(minimum, maximum, Span<const int64_t, 2>{ defaults }));
++	controlInfo_ = ControlInfoMap(std::move(map), controls::controls);
++}
++
++int SimpleCameraData::handleHardwareFrameDuration(const ControlList &controls,
++						bool initial)
++{
++	if (!hardwareTimingEnabled_)
++		return 0;
++
++	const auto limits = controls.get(controls::FrameDurationLimits);
++	if (!limits && !initial)
++		return 0;
++
++	const HardwareFrameTiming previous = hardwareTiming_;
++	if (initial)
++		hardwareTiming_.reset();
++	if (limits)
++		hardwareTiming_.setLimits(limits->front(), limits->back());
++
++	if (!initial && previous.minLines == hardwareTiming_.minLines &&
++	    previous.maxLines == hardwareTiming_.maxLines)
++		return 0;
++
++	hardwareAeExposureMax_ = hardwareTiming_.exposureMax();
++	const int32_t exposure = std::clamp(hardwareAeExposure_,
++					  hardwareAeExposureMin_, hardwareAeExposureMax_);
++	const int ret = queueHardwareExposure(exposure, hardwareAeGain_, initial);
++	if (ret) {
++		hardwareTiming_ = previous;
++		hardwareAeExposureMax_ = previous.exposureMax();
++		return ret;
++	}
++
++	hardwareAeFramesUntilUpdate_ = 0;
++	LOG(SimplePipeline, Debug)
++		<< "Hardware frame duration limits "
++		<< hardwareTiming_.duration(hardwareTiming_.minLines) << ".."
++		<< hardwareTiming_.duration(hardwareTiming_.maxLines) << " us";
++	return 0;
++}
++
++int SimpleCameraData::queueHardwareExposure(int32_t exposure, int32_t gain,
++					  bool initial)
++{
++	ControlList controls(sensor_->controls());
++	if (hardwareTimingEnabled_ && !initial && frameStartEmitter_) {
++		const int32_t blank = hardwareTiming_.frameLength(exposure) -
++				      hardwareTiming_.height;
++		controls.set(V4L2_CID_VBLANK, blank);
++	}
++	controls.set(V4L2_CID_EXPOSURE, exposure);
++	controls.set(V4L2_CID_ANALOGUE_GAIN, gain);
++
++	if (initial || !frameStartEmitter_) {
++		/* VBLANK updates the driver's exposure range before exposure is set. */
++		if (hardwareTimingEnabled_) {
++			ControlList blanking(sensor_->controls());
++			blanking.set(V4L2_CID_VBLANK,
++				     hardwareTiming_.frameLength(exposure) - hardwareTiming_.height);
++			const int ret = sensor_->setControls(&blanking);
++			if (ret)
++				return ret;
++		}
++		const int ret = sensor_->setControls(&controls);
++		if (ret)
++			return ret;
++		if (initial)
++			delayedCtrls_->reset();
++	} else if (!delayedCtrls_->push(controls)) {
++		return -EINVAL;
++	}
++
++	hardwareAeExposure_ = exposure;
++	hardwareAeGain_ = gain;
++	return 0;
++}
++
++void SimpleCameraData::writeHardwareExposureMetadata(Request *request,
++						   FrameBuffer *buffer)
++{
++	if (!hardwareTimingEnabled_)
++		return;
++
++	ControlList applied;
++	if (frameStartEmitter_) {
++		uint32_t sequence = buffer->metadata().sequence;
++		auto start = frameStartSequences_.upper_bound(buffer->metadata().timestamp);
++		if (start == frameStartSequences_.begin())
++			return;
++		sequence = (--start)->second;
++		applied = delayedCtrls_->get(sequence);
++	} else {
++		/* Without frame-start events, don't label current values as historic. */
++		return;
++	}
++
++	ControlList &metadata = request->_d()->metadata();
++	metadata.set(controls::ExposureTime, static_cast<int32_t>(
++		applied.get(V4L2_CID_EXPOSURE).get<int32_t>() * hardwareTiming_.lineUs));
++	metadata.set(controls::AnalogueGain,
++		     applied.get(V4L2_CID_ANALOGUE_GAIN).get<int32_t>() / 1024.0f);
++	const int32_t frame = hardwareTiming_.height +
++			      applied.get(V4L2_CID_VBLANK).get<int32_t>();
++	metadata.set(controls::FrameDuration, hardwareTiming_.duration(frame));
+ }
+ 
+ void SimpleCameraData::resetHardwareAe()
+@@ -2120,20 +2266,8 @@
+ 	if (exposure == hardwareAeExposure_ && gain == hardwareAeGain_)
+ 		return;
+ 
+-	ControlList controls(sensor_->controls());
+-	controls.set(V4L2_CID_EXPOSURE, exposure);
+-	controls.set(V4L2_CID_ANALOGUE_GAIN, gain);
+-	if (!delayedCtrls_->push(controls)) {
+-		LOG(SimplePipeline, Warning)
+-			<< "Failed to queue hardware AE sensor controls";
+-		return;
+-	}
+-
+-	if (!frameStartEmitter_)
+-		sensor_->setControls(&controls);
+-
+-	hardwareAeExposure_ = exposure;
+-	hardwareAeGain_ = gain;
++	if (queueHardwareExposure(exposure, gain))
++		LOG(SimplePipeline, Warning) << "Failed to queue hardware AE sensor controls";
+ }
+ 
+ /*
+@@ -2142,7 +2276,7 @@
+  * gain follow the stock exposure table, and total gain is sensor gain up to 16x, then the
+  * BPS digital gain (kernel patch 1103). FIXME: stock tuning data (sc1320cs aecxstartup luma
+  * targets, aecxdbarbitrationtable DefaultExpTable, gamma of ISP patch 1101); per-sensor
+- * values and frame-length extension (stock goes to ~58 ms in dim light) are still to do.
++ * values remain to be calibrated. Frame-length extension honours FrameDurationLimits.
+  */
+ void SimpleCameraData::processStockAe(double mean)
+ {
+@@ -2249,18 +2383,11 @@
+ 	int32_t ispCode = hardwareAeIspGainSupported_ ? std::lround(newIspGain * kUnit) : 1024;
+ 
+ 	if (exposure != hardwareAeExposure_ || sensorCode != hardwareAeGain_) {
+-		ControlList controls(sensor_->controls());
+-		controls.set(V4L2_CID_EXPOSURE, exposure);
+-		controls.set(V4L2_CID_ANALOGUE_GAIN, sensorCode);
+-		if (!delayedCtrls_->push(controls)) {
++		if (queueHardwareExposure(exposure, sensorCode)) {
+ 			LOG(SimplePipeline, Warning)
+ 				<< "Failed to queue hardware AE sensor controls";
+ 			return;
+ 		}
+-		if (!frameStartEmitter_)
+-			sensor_->setControls(&controls);
+-		hardwareAeExposure_ = exposure;
+-		hardwareAeGain_ = sensorCode;
+ 	}
+ 
+ 	if (ispCode != hardwareAeIspGain_) {
+@@ -3549,6 +3676,11 @@
+ 
+ 	data->delayedCtrls_->reset();
+ 	data->resetHardwareAe();
++	ret = data->handleHardwareFrameDuration(controls ? *controls : ControlList(), true);
++	if (ret) {
++		stop(camera);
++		return ret;
++	}
+ 	data->resetHardwareAwb();
+ 	{
+ 		V4L2DeviceFormat captureFormat;
+@@ -3635,6 +3767,10 @@
+ {
+ 	SimpleCameraData *data = cameraData(camera);
+ 	int ret;
++
++	ret = data->handleHardwareFrameDuration(request->controls());
++	if (ret < 0)
++		return ret;
+ 
+ 	ret = data->handleFocusControls(request);
+ 	if (ret < 0)
+--- /dev/null
++++ b/src/libcamera/pipeline/simple/hardware_frame_timing.h
+@@ -0,0 +1,55 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/* Frame-duration policy for the Caihong hardware converter path. */
++
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++
++namespace libcamera {
++
++struct HardwareFrameTiming {
++	double lineUs = 0;
++	int32_t height = 0;
++	int32_t minFrame = 0;
++	int32_t maxFrame = 0;
++	int32_t margin = 0;
++	int32_t minLines = 0;
++	int32_t maxLines = 0;
++
++	int64_t duration(int32_t lines) const
++	{
++		return static_cast<int64_t>(lines * lineUs);
++	}
++
++	void reset()
++	{
++		minLines = maxLines = minFrame;
++	}
++
++	void setLimits(int64_t minimum, int64_t maximum)
++	{
++		/* Zero resets the respective bound to the fixed-rate default. */
++		const auto lines = [this](int64_t us) {
++			us = us ? std::clamp(us, duration(minFrame), duration(maxFrame))
++				: duration(minFrame);
++			return std::clamp<int32_t>(std::lround(us / lineUs),
++						   minFrame, maxFrame);
++		};
++		minLines = lines(minimum);
++		maxLines = std::max(minLines, lines(maximum));
++	}
++
++	int32_t exposureMax() const
++	{
++		return maxLines - margin;
++	}
++
++	int32_t frameLength(int32_t exposure) const
++	{
++		return std::clamp(exposure + margin, minLines, maxLines);
++	}
++};
++
++} /* namespace libcamera */

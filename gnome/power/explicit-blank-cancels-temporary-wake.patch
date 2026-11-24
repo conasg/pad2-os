@@ -1,0 +1,13 @@
+--- a/plugins/power/gsd-power-manager.c
++++ b/plugins/power/gsd-power-manager.c
+@@ -2257,6 +2257,10 @@
+         g_debug ("Received screensaver ActiveChanged signal: %d (old: %d)", active, manager->screensaver_active);
+         if (manager->screensaver_active != active) {
+                 manager->screensaver_active = active;
++                /* An explicit blank supersedes the temporary wake's saved mode.
++                 * Otherwise its timer can restore NORMAL after the new blank. */
++                if (active)
++                        set_temporary_unidle_on_ac (manager, FALSE);
+                 idle_configure (manager);
+ 
+                 /* Setup blank as soon as the screensaver comes on,

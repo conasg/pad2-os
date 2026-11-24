@@ -1,0 +1,213 @@
+From: caihong-boot
+Subject: [PATCH] pipeline: simple: caihong: hardware AE as stock OxygenOS (lux-index target, exposure table, BPS digital gain)
+
+Stock CamX AE (traced 2026-10-27, docs/research/2026-10-27-stock-isp-pipeline.md section 6):
+a linear luma target that drops with the lux index (50/255 in good light to 30/255 when dim),
+exposure time and total gain on the DefaultExpTable knees (1x 10 us ... 16x 33 ms, 32x 67 ms),
+and total gain = sensor gain up to 16x, then ISP digital gain. Output luma is linearised with
+the stock gamma (ISP kernel patch 1101); the extra gain goes to V4L2_CID_DIGITAL_GAIN on the
+BPS node (ISP kernel patch 1103). Falls back to the previous output-mean AE when the sensor
+reports no line length. FIXME: stock tuning data; frame-length extension and per-sensor tables
+still to do.
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -432,6 +432,10 @@
+ 	int32_t hardwareAeGain_ = 0;
+ 	int32_t hardwareAeGainMin_ = 0;
+ 	int32_t hardwareAeGainMax_ = 0;
++	/* caihong: BPS digital gain (Q10) after 16x sensor gain, as stock AE; 0 = unsupported. */
++	int32_t hardwareAeIspGain_ = 1024;
++	bool hardwareAeIspGainSupported_ = true;
++	double hardwareAeLineUs_ = 0.0;
+ 	bool hardwareAwbEnabled_ = false;
+ 	unsigned int hardwareAwbFramesUntilUpdate_ = 0;
+ 	int32_t hardwareAwbRed_ = 1024;
+@@ -495,6 +499,7 @@
+ 	void conversionOutputDone(FrameBuffer *buffer);
+ 	int setHardwareAwbControls(int32_t red, int32_t blue);
+ 	void processHardwareAe(FrameBuffer *buffer);
++	void processStockAe(double mean);
+ 	void processHardwareAwb(FrameBuffer *buffer);
+ 	void processHardwareAf(FrameBuffer *buffer);
+ 	void processHardwareTintless(FrameBuffer *buffer);
+@@ -1832,6 +1837,13 @@
+ 	hardwareAeExposure_ = controls.get(V4L2_CID_EXPOSURE).get<int32_t>();
+ 	hardwareAeGain_ = controls.get(V4L2_CID_ANALOGUE_GAIN).get<int32_t>();
+ 	hardwareAeFramesUntilUpdate_ = 0;
++
++	IPACameraSensorInfo info;
++	hardwareAeLineUs_ = 0.0;
++	if (!sensor_->sensorInfo(&info) && info.pixelRate)
++		hardwareAeLineUs_ = info.minLineLength * 1e6 / info.pixelRate;
++	hardwareAeIspGain_ = 1024;
++	hardwareAeIspGainSupported_ = true;
+ 
+ 	LOG(SimplePipeline, Debug)
+ 		<< "Hardware AE starts at exposure " << hardwareAeExposure_
+@@ -2074,6 +2086,11 @@
+ 		<< "Hardware AE mean " << mean << " exposure "
+ 		<< hardwareAeExposure_ << " gain " << hardwareAeGain_;
+ 
++	if (hardwareAeLineUs_ > 0.0) {
++		processStockAe(mean);
++		return;
++	}
++
+ 	if (mean >= kTargetMean - kTargetTolerance &&
+ 	    mean <= kTargetMean + kTargetTolerance)
+ 		return;
+@@ -2117,6 +2134,153 @@
+ 
+ 	hardwareAeExposure_ = exposure;
+ 	hardwareAeGain_ = gain;
++}
++
++/*
++ * caihong: AE as stock OxygenOS CamX does it (docs/research/2026-10-27-stock-isp-pipeline.md
++ * section 6). The luma target is linear and depends on the lux index; exposure time and total
++ * gain follow the stock exposure table, and total gain is sensor gain up to 16x, then the
++ * BPS digital gain (kernel patch 1103). FIXME: stock tuning data (sc1320cs aecxstartup luma
++ * targets, aecxdbarbitrationtable DefaultExpTable, gamma of ISP patch 1101); per-sensor
++ * values and frame-length extension (stock goes to ~58 ms in dim light) are still to do.
++ */
++void SimpleCameraData::processStockAe(double mean)
++{
++	struct Knee {
++		double gain;
++		double timeUs;
++	};
++	static constexpr Knee kKnees[] = {
++		{ 1.0, 10.04 }, { 2.0, 11111.1 }, { 4.0, 16666.7 }, { 8.0, 22222.2 },
++		{ 16.0, 33333.3 }, { 32.0, 66666.7 }, { 64.0, 66666.7 }, { 72.0, 100000.0 },
++	};
++	struct Zone {
++		double start;
++		double end;
++		double target;
++	};
++	static constexpr Zone kZones[] = {
++		{ 0, 190, 50 }, { 220, 280, 45 }, { 320, 380, 40 }, { 400, 1000, 30 },
++	};
++	/* Stock lux index: log base 1.03 of exposure x gain over ~12 us at 1x (aecWarmStart). */
++	static constexpr double kLuxBase = 1.03;
++	static constexpr double kLuxReferenceUs = 12.13;
++	/* Stock gamma (ISP patch 1101), every 16th of its 257 points, 12-bit. */
++	static constexpr double kGamma[] = { 0, 705, 1129, 1469, 1766, 2030, 2274, 2502, 2715, 2915, 3103, 3287, 3463, 3632, 3792, 3952, 4095 };
++	static constexpr double kTolerance = 0.06;
++	static constexpr double kMaximumStep = 2.0;
++	static constexpr double kMaxSensorGain = 16.0;
++	static constexpr double kMaxIspGain = 16.0;
++	static constexpr double kUnit = 1024.0;
++
++	/* Output luma back to linear through the stock gamma. */
++	const double out = std::clamp(mean / 255.0, 0.0, 1.0) * 4095.0;
++	double linear = 1.0;
++	for (unsigned int i = 0; i + 1 < std::size(kGamma); ++i) {
++		if (out <= kGamma[i + 1]) {
++			const double f = (out - kGamma[i]) / std::max(kGamma[i + 1] - kGamma[i], 1.0);
++			linear = (i + f) / 16.0;
++			break;
++		}
++	}
++	linear = std::max(linear, 1.0 / 1024.0);
++
++	const double sensorGain = hardwareAeGain_ / kUnit;
++	const double ispGain = hardwareAeIspGain_ / kUnit;
++	const double product = hardwareAeExposure_ * hardwareAeLineUs_ * sensorGain * ispGain;
++	const double lux = std::log(std::max(product, kLuxReferenceUs) / kLuxReferenceUs) /
++			   std::log(kLuxBase);
++
++	double target = kZones[std::size(kZones) - 1].target;
++	for (unsigned int i = 0; i < std::size(kZones); ++i) {
++		if (lux <= kZones[i].end) {
++			if (i == 0 || lux >= kZones[i].start) {
++				target = kZones[i].target;
++			} else {
++				const double f = (lux - kZones[i - 1].end) /
++						 (kZones[i].start - kZones[i - 1].end);
++				target = kZones[i - 1].target +
++					 f * (kZones[i].target - kZones[i - 1].target);
++			}
++			break;
++		}
++	}
++	const double targetLinear = target / 255.0;
++
++	LOG(SimplePipeline, Debug)
++		<< "Stock AE mean " << mean << " linear " << linear << " lux " << lux
++		<< " target " << target << " exposure " << hardwareAeExposure_
++		<< " gain " << hardwareAeGain_ << " isp " << hardwareAeIspGain_;
++
++	if (std::abs(linear / targetLinear - 1.0) < kTolerance)
++		return;
++
++	const double factor = std::clamp(targetLinear / linear, 1.0 / kMaximumStep, kMaximumStep);
++	const double want = product * factor;
++
++	/* Walk the stock exposure table in log(time x gain). */
++	double timeUs = kKnees[std::size(kKnees) - 1].timeUs;
++	double gain = kKnees[std::size(kKnees) - 1].gain;
++	if (want <= kKnees[0].timeUs * kKnees[0].gain) {
++		timeUs = want / kKnees[0].gain;
++		gain = kKnees[0].gain;
++	} else {
++		for (unsigned int i = 0; i + 1 < std::size(kKnees); ++i) {
++			const double p0 = kKnees[i].timeUs * kKnees[i].gain;
++			const double p1 = kKnees[i + 1].timeUs * kKnees[i + 1].gain;
++			if (want <= p1) {
++				const double f = std::log(want / p0) / std::log(p1 / p0);
++				timeUs = kKnees[i].timeUs *
++					 std::pow(kKnees[i + 1].timeUs / kKnees[i].timeUs, f);
++				gain = want / timeUs;
++				break;
++			}
++		}
++	}
++
++	int32_t exposure = std::clamp<int32_t>(std::lround(timeUs / hardwareAeLineUs_),
++					       hardwareAeExposureMin_, hardwareAeExposureMax_);
++	/* What the line count could not reach goes into gain. */
++	gain = want / (exposure * hardwareAeLineUs_);
++	double newSensorGain = std::min(gain, kMaxSensorGain);
++	int32_t sensorCode = std::clamp<int32_t>(std::lround(newSensorGain * kUnit),
++						 hardwareAeGainMin_, hardwareAeGainMax_);
++	double newIspGain = std::clamp(gain / (sensorCode / kUnit), 1.0, kMaxIspGain);
++	int32_t ispCode = hardwareAeIspGainSupported_ ? std::lround(newIspGain * kUnit) : 1024;
++
++	if (exposure != hardwareAeExposure_ || sensorCode != hardwareAeGain_) {
++		ControlList controls(sensor_->controls());
++		controls.set(V4L2_CID_EXPOSURE, exposure);
++		controls.set(V4L2_CID_ANALOGUE_GAIN, sensorCode);
++		if (!delayedCtrls_->push(controls)) {
++			LOG(SimplePipeline, Warning)
++				<< "Failed to queue hardware AE sensor controls";
++			return;
++		}
++		if (!frameStartEmitter_)
++			sensor_->setControls(&controls);
++		hardwareAeExposure_ = exposure;
++		hardwareAeGain_ = sensorCode;
++	}
++
++	if (ispCode != hardwareAeIspGain_) {
++		ControlList controls;
++		controls.set(V4L2_CID_DIGITAL_GAIN, ispCode);
++		bool applied = false;
++		for (Stream &stream : streams_) {
++			if (!converter_->isConfigured(&stream))
++				continue;
++			if (converter_->applyControls(&stream, controls)) {
++				LOG(SimplePipeline, Info)
++					<< "BPS digital gain unsupported; stock AE uses sensor gain only";
++				hardwareAeIspGainSupported_ = false;
++				return;
++			}
++			applied = true;
++		}
++		if (applied)
++			hardwareAeIspGain_ = ispCode;
++	}
+ }
+ 
+ void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)

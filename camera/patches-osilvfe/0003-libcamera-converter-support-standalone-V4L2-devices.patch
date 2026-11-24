@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Osilvfe <64585305+Osilvfe@users.noreply.github.com>
+Date: Thu, 15 Oct 2026 00:33:27 +0800
+Subject: [PATCH] libcamera: converter: support standalone V4L2 devices
+
+
+Cherry-picked from github.com/Osilvfe/libcamera caihong-camera 4bbf3a97b (onto 66fe661 +
+caihong 0001/0002), unchanged.
+---
+ include/libcamera/internal/converter.h        |  1 +
+ .../internal/converter/converter_v4l2_m2m.h   |  3 +++
+ src/libcamera/converter.cpp                   | 12 ++++++++-
+ .../converter/converter_v4l2_m2m.cpp          | 27 ++++++++++++++++++-
+ 4 files changed, 41 insertions(+), 2 deletions(-)
+
+diff --git a/include/libcamera/internal/converter.h b/include/libcamera/internal/converter.h
+index 08e80a22..220be36d 100644
+--- a/include/libcamera/internal/converter.h
++++ b/include/libcamera/internal/converter.h
+@@ -48,6 +48,7 @@ public:
+ 	};
+ 
+ 	Converter(std::shared_ptr<MediaDevice> media, Features features = Feature::None);
++	Converter(const std::string &deviceNode, Features features = Feature::None);
+ 	virtual ~Converter();
+ 
+ 	virtual int loadConfiguration(const std::string &filename) = 0;
+diff --git a/include/libcamera/internal/converter/converter_v4l2_m2m.h b/include/libcamera/internal/converter/converter_v4l2_m2m.h
+index 63cea6b0..77d7ebee 100644
+--- a/include/libcamera/internal/converter/converter_v4l2_m2m.h
++++ b/include/libcamera/internal/converter/converter_v4l2_m2m.h
+@@ -38,6 +38,7 @@ class V4L2M2MConverter : public Converter
+ {
+ public:
+ 	V4L2M2MConverter(std::shared_ptr<MediaDevice> media);
++	V4L2M2MConverter(const std::string &deviceNode);
+ 
+ 	int loadConfiguration([[maybe_unused]] const std::string &filename) override { return 0; }
+ 	bool isValid() const override { return m2m_ != nullptr; }
+@@ -82,6 +83,8 @@ public:
+ 	bool supportsRequests();
+ 
+ private:
++	void initialize();
++
+ 	class V4L2M2MStream : protected Loggable
+ 	{
+ 	public:
+diff --git a/src/libcamera/converter.cpp b/src/libcamera/converter.cpp
+index ec0a6db6..dcf73de2 100644
+--- a/src/libcamera/converter.cpp
++++ b/src/libcamera/converter.cpp
+@@ -70,6 +70,7 @@ LOG_DEFINE_CATEGORY(Converter)
+  * media graph entities and use its device node as the converter device node.
+  */
+ Converter::Converter(std::shared_ptr<MediaDevice> media, Features features)
++	: features_(features)
+ {
+ 	const std::vector<MediaEntity *> &entities = media->entities();
+ 	auto it = std::find_if(entities.begin(), entities.end(),
+@@ -84,7 +85,16 @@ Converter::Converter(std::shared_ptr<MediaDevice> media, Features features)
+ 	}
+ 
+ 	deviceNode_ = (*it)->deviceNode();
+-	features_ = features;
++}
++
++/**
++ * \brief Construct a Converter instance from a video device node
++ * \param[in] deviceNode The video device node implementing the converter
++ * \param[in] features Features flags representing supported features
++ */
++Converter::Converter(const std::string &deviceNode, Features features)
++	: features_(features), deviceNode_(deviceNode)
++{
+ }
+ 
+ Converter::~Converter()
+diff --git a/src/libcamera/converter/converter_v4l2_m2m.cpp b/src/libcamera/converter/converter_v4l2_m2m.cpp
+index ffba0434..79ea4414 100644
+--- a/src/libcamera/converter/converter_v4l2_m2m.cpp
++++ b/src/libcamera/converter/converter_v4l2_m2m.cpp
+@@ -285,6 +285,21 @@ int V4L2M2MConverter::V4L2M2MStream::applyControls(ControlList &ctrls,
+  */
+ V4L2M2MConverter::V4L2M2MConverter(std::shared_ptr<MediaDevice> media)
+ 	: Converter(media), media_(media)
++{
++	initialize();
++}
++
++/**
++ * \brief Construct a V4L2M2MConverter instance from a video device node
++ * \param[in] deviceNode The V4L2 M2M video device node
++ */
++V4L2M2MConverter::V4L2M2MConverter(const std::string &deviceNode)
++	: Converter(deviceNode)
++{
++	initialize();
++}
++
++void V4L2M2MConverter::initialize()
+ {
+ 	if (deviceNode().empty())
+ 		return;
+@@ -420,7 +435,11 @@ V4L2M2MConverter::strideAndFrameSize(const PixelFormat &pixelFormat,
+ 	if (ret < 0)
+ 		return std::make_tuple(0, 0);
+ 
+-	return std::make_tuple(format.planes[0].bpl, format.planes[0].size);
++	unsigned int frameSize = 0;
++	for (unsigned int i = 0; i < format.planesCount; ++i)
++		frameSize += format.planes[i].size;
++
++	return std::make_tuple(format.planes[0].bpl, frameSize);
+ }
+ 
+ /**
+@@ -786,6 +805,9 @@ int V4L2M2MConverter::applyControls(const Stream *stream, ControlList &ctrls,
+ int V4L2M2MConverter::allocateRequests(unsigned int count,
+ 				       std::vector<std::unique_ptr<V4L2Request>> *requests)
+ {
++	if (!media_)
++		return -ENOTSUP;
++
+ 	/* \todo The acquire() must be moved to the right place. */
+ 	media_->acquire();
+ 	if (!media_->busy())
+@@ -801,6 +823,9 @@ int V4L2M2MConverter::allocateRequests(unsigned int count,
+  */
+ bool V4L2M2MConverter::supportsRequests()
+ {
++	if (!media_)
++		return false;
++
+ 	/* \todo The acquire() must be moved to the right place. */
+ 	media_->acquire();
+ 	if (!media_->busy())

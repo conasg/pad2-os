@@ -1,0 +1,115 @@
+--- a/js/ui/screenShield.js
++++ b/js/ui/screenShield.js
+@@ -121,6 +121,8 @@
+         this._activationTime = 0;
+         this._becameActiveId = 0;
+         this._lockTimeoutId = 0;
++        this._lockScreenFadeId = 0;
++        this._wakeDuringLock = false;
+ 
+         // The "long" lightbox is used for the longer (20 seconds) fade from session
+         // to idle status, the "short" is used for quickly fading to black when locking
+@@ -308,6 +310,8 @@
+     }
+ 
+     _onUserBecameActive() {
++        this._wakeDuringLock = true;
++        this._cancelLockScreenFade();
+         // This function gets called here when the user becomes active
+         // after we activated a lightbox
+         // There are two possibilities here:
+@@ -322,12 +326,19 @@
+         // Note: if the (long) lightbox is shown then we're necessarily
+         // active, because we call activate() without animation.
+ 
+-        this.idleMonitor.remove_watch(this._becameActiveId);
+-        this._becameActiveId = 0;
++        if (this._becameActiveId !== 0) {
++            this.idleMonitor.remove_watch(this._becameActiveId);
++            this._becameActiveId = 0;
++        }
++
++        if (this._lockScreenState === MessageTray.State.SHOWING)
++            return; // Apply the remembered wake after lock-screen-shown.
+ 
+         if (this._isLocked) {
+             this._longLightbox.lightOff();
+             this._shortLightbox.lightOff();
++            this._setActive(true);
++            this.emit('wake-up-screen');
+         } else {
+             this.deactivate(false);
+         }
+@@ -482,32 +493,46 @@
+         this._dialog.grab_key_focus();
+     }
+ 
++    _cancelLockScreenFade() {
++        if (this._lockScreenFadeId !== 0) {
++            GLib.Source.remove(this._lockScreenFadeId);
++            this._lockScreenFadeId = 0;
++        }
++    }
++
+     _lockScreenShown(params) {
+         this._hidePointerUntilMotion();
+ 
+         this._lockScreenState = MessageTray.State.SHOWN;
+ 
+-        if (params.fadeToBlack && params.animateFade) {
++        const fadeToBlack = params.fadeToBlack && !this._wakeDuringLock;
++        if (fadeToBlack && params.animateFade) {
+             // Take a beat
+ 
+-            let id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MANUAL_FADE_TIME, () => {
++            this._cancelLockScreenFade();
++            this._lockScreenFadeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MANUAL_FADE_TIME, () => {
++                this._lockScreenFadeId = 0;
+                 this._activateFade(this._shortLightbox, MANUAL_FADE_TIME);
+                 return GLib.SOURCE_REMOVE;
+             });
+-            GLib.Source.set_name_by_id(id, '[gnome-shell] this._activateFade');
++            GLib.Source.set_name_by_id(this._lockScreenFadeId, '[gnome-shell] this._activateFade');
+         } else {
+-            if (params.fadeToBlack)
++            if (fadeToBlack)
+                 this._activateFade(this._shortLightbox, 0);
+ 
+             this._setActive(true);
++            if (this._wakeDuringLock)
++                this.emit('wake-up-screen');
+         }
+ 
+         this.emit('lock-screen-shown');
++        if (this._wakeDuringLock)
++            this._wakeUpScreen();
+     }
+ 
+     _wakeUpScreen() {
+-        if (!this.active)
+-            return; // already woken up, or not yet asleep
++        if (!this.active && this._activationTime === 0)
++            return; // already woken up, with no lock animation pending
+         this._onUserBecameActive();
+         this.emit('wake-up-screen');
+     }
+@@ -532,6 +557,7 @@
+     }
+ 
+     _continueDeactivate(animate) {
++        this._cancelLockScreenFade();
+         this._hideLockScreen(animate);
+ 
+         if (Main.sessionMode.currentMode === 'unlock-dialog')
+@@ -610,6 +636,11 @@
+             if (!this._isGreeter)
+                 Main.sessionMode.pushMode('unlock-dialog');
+         }
++
++        // Watch from the start of activation, including the curtain/fade gap.
++        this._wakeDuringLock = false;
++        if (this._becameActiveId === 0)
++            this._becameActiveId = this.idleMonitor.add_user_active_watch(this._onUserBecameActive.bind(this));
+ 
+         this._resetLockScreen({
+             animateLockScreen: animate,

@@ -1,0 +1,103 @@
+#!/bin/sh
+# UEFI normal Debian boot; existing filesystem and qualified kernel.
+export PATH=/bin:/sbin
+mkdir -p /proc /sys /dev /run /tmp /sys/kernel/config
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
+mount -t configfs configfs /sys/kernel/config
+log() { echo "caihong-boot: $*" > /dev/kmsg; echo "caihong-boot: $*"; }
+touch /tmp/stay
+log "UEFI Debian initramfs, kernel $(uname -r)"
+if [ ! -d /sys/firmware/efi ]; then
+  log "FAIL: kernel did not enter through UEFI"
+  exec sh </dev/console >/dev/console 2>&1
+fi
+log "PASS: UEFI system table present; runtime services disabled by command line"
+# The Gunyah hypervisor resets the VM if nobody pets its watchdog: load the
+# driver first when it is a module (Osilvfe's kernel), it is built in elsewhere.
+modprobe gunyah_wdt 2>/dev/null && log "gunyah_wdt loaded"
+
+# Load any modules shipped in the initramfs (USB gadget pieces may be modular).
+for m in libcomposite u_ether usb_f_ncm usb_f_acm dwc3 dwc3-qcom phy-qcom-snps-eusb2 phy-qcom-qmp-combo; do
+  modprobe "$m" 2>/dev/null
+done
+UDC=""
+for i in $(seq 1 50); do UDC=$(ls /sys/class/udc 2>/dev/null | head -1); [ -n "$UDC" ] && break; sleep 0.2; done
+if [ -n "$UDC" ]; then
+  G=/sys/kernel/config/usb_gadget/g1
+  mkdir -p $G && cd $G
+  echo 0x18D1 > idVendor; echo 0xD001 > idProduct
+  mkdir -p strings/0x409
+  echo "caihong-boot" > strings/0x409/manufacturer
+  echo "OnePlus Pad 2 debug" > strings/0x409/product
+  # CDC-ECM: macOS has a built-in driver for it (AppleUserECM); NCM as fallback.
+  FN=ecm.usb0
+  mkdir -p functions/$FN 2>/dev/null || { FN=ncm.usb0; mkdir -p functions/$FN; }
+  mkdir -p configs/c.1/strings/0x409
+  echo "$FN" > configs/c.1/strings/0x409/configuration
+  ln -s functions/$FN configs/c.1/
+  echo "$UDC" > UDC
+  cd /
+  sleep 1
+  ip link set usb0 up 2>/dev/null || ifconfig usb0 up
+  ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || ifconfig usb0 172.16.42.1 netmask 255.255.255.0
+  mkdir -p /var/lib/misc && touch /var/lib/misc/udhcpd.leases
+  printf 'start 172.16.42.2\nend 172.16.42.2\ninterface usb0\noption subnet 255.255.255.0\n' > /etc/udhcpd.conf
+  udhcpd /etc/udhcpd.conf
+  telnetd -l /bin/sh -b 172.16.42.1
+  log "USB network up on $UDC: telnet 172.16.42.1"
+else
+  log "no USB device controller appeared"
+fi
+dmesg > /tmp/dmesg.txt
+
+fail() { log "STOP: $*"; exec sh </dev/console >/dev/console 2>&1; }
+find_linux() {
+  for u in /sys/class/block/sd*/uevent; do
+    case "$(readlink -f "$u")" in *1d84000.ufshc*) ;; *) continue;; esac
+    grep -qx 'PARTNAME=linux' "$u" 2>/dev/null && { sed -n 's/^DEVNAME=//p' "$u"; return 0; }
+  done
+  return 1
+}
+dev=""
+for i in $(seq 1 100); do dev=$(find_linux) && break; dev=""; sleep 0.2; done
+[ -n "$dev" ] || fail "Existing Linux partition not found"
+[ "$(dd if=/dev/$dev bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' ')" = 53ef ] || fail "Linux partition is not ext4"
+label=$(dd if=/dev/$dev bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')
+uuid=$(dd if=/dev/$dev bs=1 skip=1128 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n')
+[ "$label" = caihong-root ] && [ "$uuid" = 9edddcf08018406ba5f3a00ce3699675 ] || fail "Existing Linux filesystem identity changed"
+mkdir -p /newroot
+mount -t ext4 -o rw,noatime "/dev/$dev" /newroot || fail "Debian root mount"
+[ -x /newroot/sbin/init ] || fail "Debian init missing"
+# Preserve the known working module set and firmware while keeping old files intact.
+mount -t tmpfs tmpfs /newroot/usr/lib/modules || fail "Module RAM mount"
+cp -a /lib/modules/. /newroot/usr/lib/modules/ || fail "Matching modules"
+mkdir -p /firmware-merged
+mount -t tmpfs tmpfs /firmware-merged || fail "Firmware RAM mount"
+cp -a /newroot/usr/lib/firmware/. /firmware-merged/ || fail "Existing firmware"
+cp -a /lib/firmware/. /firmware-merged/ || fail "Bundled firmware"
+mount --move /firmware-merged /newroot/usr/lib/firmware || fail "Firmware handoff"
+# The installed Debian's own Startup units (linux/rootfs/bootnext/caihong-boot) manage the
+# UEFI menu's saved entries; nothing here overrides them.
+mount -t tmpfs -o mode=755 tmpfs /run || fail "Runtime state"
+mkdir -p /run/caihong
+touch /run/caihong/uefi-menu
+# Daily system sleep (repro/prepare-sleep.py): a verified RAM payload, if this initramfs
+# carries one. caihong-camera-daily.service then runs its activate.py, which checks the
+# kernel and every payload/installed hash and unmasks sleep only for the candidate named in
+# /etc/caihong-system-sleep.json; without a payload that service keeps sleep blocked.
+if [ -d /sleep-candidate ]; then
+  cp -a /sleep-candidate /run/caihong-system-sleep || fail "Sleep payload"
+  d=/run/systemd/system/caihong-camera-daily.service.d
+  mkdir -p "$d" || fail "Sleep drop-in"
+  printf '[Service]\nExecStart=\nExecStart=/usr/bin/python3 /run/caihong-system-sleep/activate.py\n' > "$d/90-image-sleep.conf" || fail "Sleep drop-in"
+fi
+log "Starting installed Debian from /dev/$dev; normal persistent root; UEFI Android default 5s"
+killall telnetd udhcpd 2>/dev/null
+mount --move /dev /newroot/dev
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+mount --move /run /newroot/run
+exec switch_root /newroot /sbin/init

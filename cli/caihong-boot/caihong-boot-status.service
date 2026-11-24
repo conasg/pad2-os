@@ -1,0 +1,10 @@
+[Unit]
+Description=Boot menu: publish the saved boot entries for Tablet Settings (caihong-boot)
+
+[Service]
+Type=oneshot
+# Reads the UEFI menu's saved-entry store (root-only on the ESP); the result is world-readable.
+ExecStart=/usr/local/sbin/caihong-boot status
+
+[Install]
+WantedBy=multi-user.target

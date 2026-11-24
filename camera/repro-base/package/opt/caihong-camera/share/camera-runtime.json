@@ -1,0 +1,61 @@
+{
+  "kernelRelease": "7.3.0-caihong",
+  "kernelReleases": [
+    "7.3.0-caihong",
+    "7.3.0-camerapm"
+  ],
+  "profiles": [
+    {
+      "name": "ipe-scale-1080-720.bin",
+      "sha256": "da7cbf342c98e5221530806ee886b88a86c92db70653f0de22399617b2873392"
+    },
+    {
+      "name": "ife-front-video-1080.bin",
+      "sha256": "6be3067009dcd28b039d574b7ab4a6442ea6ec807d3faa913a24460a03d8e993"
+    },
+    {
+      "name": "ipe-front-video-1080.bin",
+      "sha256": "f8302e108e643e1ba5e4b17992fec7b2be080011c45dcf344cd83f6a4fd943e7"
+    },
+    {
+      "name": "ipe-anr-front-preview-1080.bin",
+      "sha256": "520f1efcecbdb75eb45b1b9cdf9c0954756ac42ea73c09236cfa7fa67a1d25aa"
+    },
+    {
+      "name": "ipe-anr-front-recording-1080.bin",
+      "sha256": "668d9b792133e8dc5c6d77b7a600cd4a339b0c5fadef29a195b7a0fd65b37e0d"
+    },
+    {
+      "name": "ife-video-1080.bin",
+      "sha256": "d55d57f0b363c09e5f1b021421b9b869faaebeb285b2faf8ee6c08c7fabaa7c4"
+    },
+    {
+      "name": "ipe-video-1080.bin",
+      "sha256": "6a7916cd595119658872ba88210999ae845c492f5d75edb8f534004ce023a901"
+    },
+    {
+      "name": "ipe-anr-preview-1080.bin",
+      "sha256": "6a7916cd595119658872ba88210999ae845c492f5d75edb8f534004ce023a901"
+    },
+    {
+      "name": "ipe-anr-recording-1080.bin",
+      "sha256": "6072e2c81f997144b2d1b11892d2a9e66b6ac1b26504875500fdc9c1ceac6a1e"
+    },
+    {
+      "name": "ife-video-4k.bin",
+      "sha256": "1b0f0138b4b883b725d38ca359ffa13d21c6e9c1403ebe8ee9820db490eb9653"
+    },
+    {
+      "name": "ipe-video-4k.bin",
+      "sha256": "d21c399445960988678b4403cef5ef303e1dcd7bef45735cf18aebfa14f89148"
+    },
+    {
+      "name": "ipe-anr-preview-4k.bin",
+      "sha256": "d21c399445960988678b4403cef5ef303e1dcd7bef45735cf18aebfa14f89148"
+    },
+    {
+      "name": "ipe-anr-recording-4k.bin",
+      "sha256": "0fa8133f1b16dce24449a54516e0f0ac70847f717fd63c47cdd4f87750856af8"
+    }
+  ]
+}

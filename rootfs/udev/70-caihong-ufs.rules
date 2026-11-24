@@ -1,0 +1,20 @@
+# Internal storage (the six UFS LUNs, sda-sdf) under Debian. docs/SAFETY.md rule 0.
+#
+# - Hidden from udisks: GNOME Files lists none of these and nothing auto-mounts them.
+# - Read-only in the kernel, so not even root writes to them by accident:
+#   - sdb, sdc (xbl), sdd (cdt/ddr), sde (abl/tz/hyp/uefi, boot/init_boot) and sdf
+#     (oplusreserve/nonmodemst) as whole disks;
+#   - on sda, every partition except `linux` (Debian's own, sda15). sda itself stays writable:
+#     a read-only disk makes all of its partitions read-only.
+# - caihong-boot (default, linux-files) lifts it on the ESP only, and caihong-kpoc on sdf only,
+#   each for its own checked write, and sets it again straight after.
+# To write anything else deliberately (e.g. REVERT.md R1b): `blockdev --setrw DEV` first, then set it back.
+
+SUBSYSTEM!="block", GOTO="caihong_ufs_end"
+ENV{ID_PATH}!="platform-1d84000.ufshc-scsi-*", GOTO="caihong_ufs_end"
+ENV{UDISKS_IGNORE}="1"
+ACTION=="remove", GOTO="caihong_ufs_end"
+ENV{ID_PART_ENTRY_NAME}=="linux", GOTO="caihong_ufs_end"
+ENV{DEVTYPE}=="disk", ENV{ID_PATH}=="platform-1d84000.ufshc-scsi-0:0:0:0", GOTO="caihong_ufs_end"
+RUN+="/usr/sbin/blockdev --setro $devnode"
+LABEL="caihong_ufs_end"

@@ -1,0 +1,11 @@
+#!/bin/sh
+# /usr/lib/systemd/system-sleep/caihong-sleep-log (linux/build-rootfs.sh; docs/DEBIAN.md "Sleep")
+# Logs the battery charge and the SoC sleep counters at every suspend and resume, so sleep
+# drain can be read from the journal afterwards: journalctl -t caihong-sleep-log
+# cxsd = CX rail collapse, aosd = AOSS sleep (XO off), ddr = DDR low power; durations in
+# 19.2 MHz ticks. Read-only: debugfs and sysfs only.
+Q=/sys/kernel/debug/qcom_stats
+B=$(ls -d /sys/class/power_supply/*[Bb]at* 2>/dev/null | head -1)
+[ -d $Q ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
+c() { awk '/Count/{n=$2} /Accumulated/{d=$3} END{printf "%s/%s", n, d}' $Q/$1 2>/dev/null; }
+logger -t caihong-sleep-log "$1 $2: boottime=$(cut -d' ' -f1 /proc/uptime) charge_counter=$(cat $B/charge_counter 2>/dev/null) usb=$(cat /sys/class/udc/*/state 2>/dev/null | tr ' ' _) cxsd=$(c cxsd) aosd=$(c aosd) ddr=$(c ddr) apss=$(c apss) adsp=$(c adsp) cdsp=$(c cdsp)"

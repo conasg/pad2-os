@@ -1,0 +1,253 @@
+From: caihong-boot
+Subject: [PATCH] software_isp: reconstruct rear SC1320CS PDAF samples before stats and demosaic
+
+Use a private DMA buffer for the validated Linux rear readout. Preserve the original
+RAW, normal perimeter pixels, and front sensor. Both CPU and EGL consume the same
+reconstructed input, including their AE/AWB/focus statistics.
+
+--- a/src/libcamera/software_isp/debayer.h
++++ b/src/libcamera/software_isp/debayer.h
+@@ -12,6 +12,8 @@
+ #pragma once
+ 
+ #include <stdint.h>
++#include <memory>
++#include <string>
+ 
+ #include <libcamera/base/log.h>
+ #include <libcamera/base/object.h>
+@@ -57,6 +59,8 @@
+ 	virtual const SharedFD &getStatsFD() = 0;
+ 
+ 	unsigned int frameSize() { return outputConfig_.frameSize; }
++	void setSensorModel(const std::string &model) { sensorModel_ = model; }
++	int configureInputCorrection(const StreamConfiguration &inputCfg);
+ 
+ 	Signal<FrameBuffer *> inputBufferReady;
+ 	Signal<FrameBuffer *> outputBufferReady;
+@@ -86,8 +90,14 @@
+ 	virtual Size patternSize(PixelFormat inputFormat) = 0;
+ 
+ protected:
++	FrameBuffer *correctInput(FrameBuffer *input);
+ 	void dmaSyncBegin(std::vector<DmaSyncer> &dmaSyncers, FrameBuffer *input, FrameBuffer *output);
+ 	static bool isStandardBayerOrder(BayerFormat::Order order);
++
++private:
++	std::string sensorModel_;
++	unsigned int pdafStride_ = 0;
++	std::unique_ptr<FrameBuffer> pdafInput_;
+ };
+ 
+ } /* namespace libcamera */
+--- a/src/libcamera/software_isp/debayer.cpp
++++ b/src/libcamera/software_isp/debayer.cpp
+@@ -11,6 +11,14 @@
+ 
+ #include "debayer.h"
+ 
++#include <cerrno>
++#include <libcamera/formats.h>
++#include <libcamera/framebuffer.h>
++
++#include "libcamera/internal/mapped_framebuffer.h"
++
++#include "sc1320cs_pdaf.h"
++
+ namespace libcamera {
+ 
+ /**
+@@ -73,6 +81,52 @@
+ 
+ Debayer::~Debayer()
+ {
++}
++
++int Debayer::configureInputCorrection(const StreamConfiguration &inputCfg)
++{
++	pdafStride_ = 0;
++	pdafInput_.reset();
++	/* The map is specific to this sensor, format, full-frame readout and
++	 * orientation. In particular it must never affect the SC820CS front. */
++	if (sensorModel_ != "sc1320cs" || inputCfg.size != Size(4208, 3120) ||
++	    inputCfg.pixelFormat != formats::SBGGR10_CSI2P)
++		return 0;
++	if (inputCfg.stride < 5260)
++		return -EINVAL;
++
++	DmaBufAllocator allocator(DmaBufAllocator::DmaBufAllocatorFlag::CmaHeap |
++				  DmaBufAllocator::DmaBufAllocatorFlag::SystemHeap |
++				  DmaBufAllocator::DmaBufAllocatorFlag::UDmaBuf);
++	std::vector<std::unique_ptr<FrameBuffer>> buffers;
++	int ret = allocator.exportBuffers(1, { inputCfg.stride * 3120 }, &buffers);
++	if (ret < 0)
++		return ret;
++	pdafInput_ = std::move(buffers[0]);
++	pdafStride_ = inputCfg.stride;
++	LOG(Debayer, Info) << "SC1320CS PDAF reconstruction before demosaic and statistics";
++	return 0;
++}
++
++FrameBuffer *Debayer::correctInput(FrameBuffer *input)
++{
++	if (!pdafInput_)
++		return input;
++
++	/* A private DMA buffer preserves the original RAW and keeps the CPU
++	 * statistics, CPU debayer and GPU debayer on identical reconstructed data.
++	 * Software ISP processes frames serially and syncs GPU work before reuse. */
++	DmaSyncer inputSync(input->planes()[0].fd, DmaSyncer::SyncType::Read);
++	DmaSyncer correctedSync(pdafInput_->planes()[0].fd, DmaSyncer::SyncType::Write);
++	MappedFrameBuffer src(input, MappedFrameBuffer::MapFlag::Read);
++	MappedFrameBuffer dst(pdafInput_.get(), MappedFrameBuffer::MapFlag::Write);
++	if (!src.isValid() || !dst.isValid() ||
++	    !reconstructSc1320csPdaf(src.planes()[0].data(), src.planes()[0].size(),
++				   dst.planes()[0].data(), dst.planes()[0].size(), pdafStride_)) {
++		LOG(Debayer, Error) << "SC1320CS PDAF input reconstruction failed";
++		return nullptr;
++	}
++	return pdafInput_.get();
+ }
+ 
+ /**
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -1145,10 +1145,18 @@
+ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output, const DebayerParams &params)
+ {
+ 	bench_.startFrame();
++	FrameBuffer *source = correctInput(input);
++	if (!source) {
++		output->_d()->metadata().status = FrameMetadata::FrameError;
++		bench_.finishFrame();
++		outputBufferReady.emit(output);
++		inputBufferReady.emit(input);
++		return;
++	}
+ 
+ 	std::vector<DmaSyncer> dmaSyncers;
+ 
+-	dmaSyncBegin(dmaSyncers, input, output);
++	dmaSyncBegin(dmaSyncers, source, output);
+ 
+ 	updateLookupTables(params);
+ 
+@@ -1158,7 +1166,7 @@
+ 	metadata.sequence = input->metadata().sequence;
+ 	metadata.timestamp = input->metadata().timestamp;
+ 
+-	MappedFrameBuffer in(input, MappedFrameBuffer::MapFlag::Read);
++	MappedFrameBuffer in(source, MappedFrameBuffer::MapFlag::Read);
+ 	MappedFrameBuffer out(output, MappedFrameBuffer::MapFlag::Write);
+ 	if (!in.isValid() || !out.isValid()) {
+ 		LOG(Debayer, Error) << "mmap-ing buffer(s) failed";
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -740,6 +740,14 @@
+ void DebayerEGL::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output, const DebayerParams &params)
+ {
+ 	bench_.startFrame();
++	FrameBuffer *source = correctInput(input);
++	if (!source) {
++		output->_d()->metadata().status = FrameMetadata::FrameError;
++		bench_.finishFrame();
++		outputBufferReady.emit(output);
++		inputBufferReady.emit(input);
++		return;
++	}
+ 
+ 	/* Copy metadata from the input buffer */
+ 	FrameMetadata &metadata = output->_d()->metadata();
+@@ -750,7 +758,7 @@
+ 	std::optional<MappedFrameBuffer> inMapped;
+ 	std::optional<DmaSyncer> inDmaSyncer;
+ 
+-	if (debayerGPU(input, output, params, &inMapped, &inDmaSyncer)) {
++	if (debayerGPU(source, output, params, &inMapped, &inDmaSyncer)) {
+ 		LOG(Debayer, Error) << "debayerGPU failed";
+ 		goto error;
+ 	}
+@@ -768,8 +776,8 @@
+ 			 * CPU-based stats calculation.
+ 			 */
+ 			assert(!inDmaSyncer);
+-			inDmaSyncer.emplace(input->planes()[0].fd, DmaSyncer::SyncType::Read);
+-			inMapped.emplace(input, MappedFrameBuffer::MapFlag::Read);
++			inDmaSyncer.emplace(source->planes()[0].fd, DmaSyncer::SyncType::Read);
++			inMapped.emplace(source, MappedFrameBuffer::MapFlag::Read);
+ 		}
+ 		stats_->processFrame(frame, 0, inMapped.value());
+ 	}
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -131,6 +131,7 @@
+ #endif
+ 	if (!debayer_)
+ 		debayer_ = std::make_unique<DebayerCpu>(std::move(stats), cm);
++	debayer_->setSensorModel(sensor->model());
+ 
+ 	debayer_->inputBufferReady.connect(this, &SoftwareIsp::inputReady);
+ 	debayer_->outputBufferReady.connect(this, &SoftwareIsp::outputReady);
+@@ -295,6 +296,9 @@
+ 	ret = debayer_->configure(inputCfg, outputCfgs, ccmEnabled_);
+ 	if (ret < 0)
+ 		return ret;
++	ret = debayer_->configureInputCorrection(inputCfg);
++	if (ret < 0)
++		return ret;
+ 
+ 	LOG(SoftwareIsp, Info)
+ 		<< "Input " << inputCfg.size
+--- /dev/null
++++ b/src/libcamera/software_isp/sc1320cs_pdaf.h
+@@ -0,0 +1,50 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++namespace libcamera {
++
++/*
++ * SC1320CS, Caihong Linux 4208x3120 BGGR RAW10 readout. Measured in three
++ * independent RAWs and checked against the stock 64-site PDAF bitmap.
++ * Ordinary blue samples occupy the perimeter; do not reconstruct that band.
++ */
++inline bool reconstructSc1320csPdaf(const uint8_t *src, std::size_t srcSize,
++				  uint8_t *dst, std::size_t dstSize,
++				  unsigned int stride)
++{
++	const std::size_t size = std::size_t(stride) * 3120;
++	if (!src || !dst || src == dst || stride < 5260 ||
++	    srcSize < size || dstSize < size)
++		return false;
++
++	std::memcpy(dst, src, size);
++	auto sample = [src, stride](unsigned int x, unsigned int y) {
++		const uint8_t *p = src + std::size_t(y) * stride + x / 4 * 5;
++		return (static_cast<unsigned int>(p[x % 4]) << 2) |
++		       ((p[4] >> (2 * (x % 4))) & 3);
++	};
++
++	/* Same-CFA neighbours never belong to the PDAF lattice. Read the
++	 * immutable source so reconstruction order cannot affect the result. */
++	for (unsigned int y = 58; y < 3066; y += 4) {
++		const unsigned int phase = (y % 16 < 8) ? 2 : 10;
++		unsigned int first = phase;
++		while (first < 58)
++			first += 16;
++		for (unsigned int x = first; x < 4150; x += 16) {
++			const unsigned int value = (sample(x - 2, y) + sample(x + 2, y) +
++						   sample(x, y - 2) + sample(x, y + 2) + 2) / 4;
++			uint8_t *p = dst + std::size_t(y) * stride + x / 4 * 5;
++			const unsigned int shift = 2 * (x % 4);
++			p[x % 4] = value >> 2;
++			p[4] = (p[4] & ~(3U << shift)) | ((value & 3) << shift);
++		}
++	}
++	return true;
++}
++
++} /* namespace libcamera */

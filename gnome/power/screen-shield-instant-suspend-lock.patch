@@ -1,0 +1,11 @@
+--- a/js/ui/screenShield.js
++++ b/js/ui/screenShield.js
+@@ -245,7 +245,7 @@
+     _prepareForSleep(loginManager, aboutToSuspend) {
+         if (aboutToSuspend) {
+             if (this._settings.get_boolean(LOCK_ENABLED_KEY))
+-                this.lock(true);
++                this.lock(false);
+         } else {
+             this._wakeUpScreen();
+         }

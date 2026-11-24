@@ -1,0 +1,29 @@
+From: caihong-boot
+Subject: [PATCH] pipeline: simple: caihong: faster hardware AWB convergence
+
+On caihong under a tungsten lamp the BPS balance moved ~2% per update every 8 frames
+(1007/1029 -> 858/1216 in ~7 s towards ~630/1790): the preview stayed red for half a
+minute. Update every 2 frames, adapt half the remaining error, allow up to 15% per step.
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1880,14 +1880,14 @@
+ void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)
+ {
+-	static constexpr unsigned int kUpdateInterval = 8;
++	static constexpr unsigned int kUpdateInterval = 2;
+ 	static constexpr unsigned int kSampleStep = 8;
+ 	static constexpr unsigned int kMinimumSamples = 64;
+ 	static constexpr unsigned int kLumaMinimum = 32;
+ 	static constexpr unsigned int kLumaMaximum = 224;
+ 	static constexpr int kNeutralLimit = 48;
+ 	static constexpr double kDeadband = 1.5;
+-	static constexpr double kAdaptation = 0.25;
+-	static constexpr double kMinimumStep = 0.95;
+-	static constexpr double kMaximumStep = 1.05;
++	static constexpr double kAdaptation = 0.5;
++	static constexpr double kMinimumStep = 0.85;
++	static constexpr double kMaximumStep = 1.15;
+ 	static constexpr int32_t kBalanceMinimum = 512;
+ 	static constexpr int32_t kBalanceMaximum = 2048;
+ 

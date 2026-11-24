@@ -1,0 +1,450 @@
+From dc701515d9468dc98041ae5a9456ee893c57c14a Mon Sep 17 00:00:00 2001
+From: Conasg <hello@conasg.com>
+Date: Tue, 27 Oct 2026 10:56:51 +0000
+Subject: [PATCH] pipeline: simple: caihong: tintless colour shading on the BPS
+ lens shading mesh
+
+Our implementation of stock CamX's tintless behaviour (mode 2), documented in
+caihong-boot docs/research/2026-10-27-tintless.md: 32x24 output region chroma
+under the static mesh, 4 % edge rejection, zero-mean rows/columns, Neumann
+Poisson solve, 3x3 box, 0.4 temporal blend; R and B knots of the static mesh
+times exp(-field), sent through the BPS 'Lens Shading Table' control (kernel
+patch 1100). Rear sensor only; LIBCAMERA_CAIHONG_TINTLESS=0 disables it.
+---
+ src/libcamera/pipeline/simple/simple.cpp | 378 +++++++++++++++++++++++
+ 1 file changed, 378 insertions(+)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 4fe02d6..429314e 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <algorithm>
++#include <array>
+ #include <chrono>
+ #include <cmath>
+ #include <filesystem>
+@@ -338,6 +339,7 @@ public:
+ 	void clearIncompleteRequests();
+ 	void resetHardwareAe();
+ 	void resetHardwareAwb();
++	void resetHardwareTintless(const Size &size);
+ 	void loadHardwareAwbLocus();
+ 	void constrainHardwareAwb(int32_t *red, int32_t *blue) const;
+ 	int handleFocusControls(Request *request);
+@@ -437,6 +439,15 @@ public:
+ 	bool hardwareConverter_ = false;
+ 	/* caihong: illuminant locus for the hardware AWB, log(R), log(B) gains. */
+ 	std::vector<std::pair<double, double>> hardwareAwbLocus_;
++	/*
++	 * caihong: tintless colour shading adaptation on the BPS lens shading
++	 * mesh (see processHardwareTintless()).
++	 */
++	bool hardwareTintlessEnabled_ = false;
++	unsigned int hardwareTintlessFramesUntilUpdate_ = 0;
++	Size hardwareTintlessSize_;
++	std::vector<double> hardwareTintlessMesh_;	/* static gains r, gr, gb, b x 221 */
++	std::vector<double> hardwareTintlessField_;	/* applied log R/G, B/G fields, 2 x 24 x 32 */
+ 	std::unique_ptr<SoftwareIsp> swIsp_;
+ 	SimpleFrames frameInfo_;
+ 	std::map<uint32_t, ControlList> sensorControls_;
+@@ -486,6 +497,7 @@ private:
+ 	void processHardwareAe(FrameBuffer *buffer);
+ 	void processHardwareAwb(FrameBuffer *buffer);
+ 	void processHardwareAf(FrameBuffer *buffer);
++	void processHardwareTintless(FrameBuffer *buffer);
+ 
+ 	void ispStatsReady(uint32_t frame, uint32_t bufferId);
+ 	void metadataReady(uint32_t frame, const ControlList &metadata);
+@@ -2268,6 +2280,366 @@ void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)
+ 	hardwareAwbBlue_ = nextBlue;
+ }
+ 
++/*
++ * caihong: tintless colour shading adaptation for the hardware converter.
++ *
++ * The rear module's static lens shading mesh (bps-lsc-WxH.bin, loaded by the
++ * BPS driver) is calibrated once; under other light the edges keep a colour
++ * cast relative to the centre. Stock CamX corrects that per frame with its
++ * "tintless" stage (behaviour documented in caihong-boot
++ * docs/research/2026-10-27-tintless.md). This is our implementation of that
++ * behaviour, integration mode 2:
++ *
++ *  - 32 x 24 region means of the output, linearised through the BPS gamma
++ *    curve; log R/G and B/G plus the correction already applied give the
++ *    chroma the image has with the static mesh alone;
++ *  - neighbour steps larger than 4 % in either chroma are scene edges and are
++ *    dropped, every row and column of steps is made zero-mean (so global
++ *    tilts are left to AWB), and the steps are integrated by a least-squares
++ *    Poisson solve (DCT, Neumann boundary) into a zero-mean field;
++ *  - the field is box-filtered, blended 0.4 new / 0.6 previous, and the mesh R
++ *    and B knots are multiplied by exp(-field); greens are untouched.
++ *
++ * The adapted mesh goes to the BPS through its "Lens Shading Table" control.
++ */
++namespace {
++
++constexpr uint32_t kBpsLscTableCid = 0x00981f00;
++constexpr unsigned int kLscKnotsX = 17;
++constexpr unsigned int kLscKnotsY = 13;
++constexpr unsigned int kLscKnots = kLscKnotsX * kLscKnotsY;
++constexpr unsigned int kTintlessX = 32;
++constexpr unsigned int kTintlessY = 24;
++
++/* The BPS gamma curve programmed by the driver: 257 points, 10-bit output. */
++constexpr uint16_t kBpsGamma[257] = { 0,18,30,42,54,66,78,92,106,118,133,147,159,171,183,195,207,217,227,239,249,259,269,277,287,297,305,313,321,329,337,345,351,357,365,373,381,388,394,400,406,414,420,426,434,440,444,450,458,464,468,474,480,486,492,496,502,508,512,518,524,528,534,538,542,548,552,558,564,568,572,576,580,584,588,592,598,602,606,610,614,618,622,626,630,632,636,640,645,649,653,657,661,665,669,672,675,679,681,685,688,691,695,699,701,704,707,711,713,716,719,723,725,728,731,735,737,741,744,747,749,752,755,757,760,763,765,768,771,773,776,779,781,784,787,789,792,795,797,800,803,805,808,811,813,816,819,821,823,825,827,829,831,833,836,839,841,844,846,848,851,853,855,857,859,861,864,866,868,870,872,874,876,878,880,882,884,886,888,890,892,894,896,898,900,903,905,907,909,911,913,915,916,918,920,922,923,925,927,929,931,932,934,935,937,939,941,943,945,947,948,950,952,954,955,957,959,961,963,964,966,967,969,971,972,974,975,976,978,980,982,983,985,987,988,990,992,994,995,997,999,1001,1003,1004,1005,1007,1008,1010,1011,1013,1015,1016,1017,1019,1020,1022,1023 };
++
++/* Linear light (0..1) of an 8-bit BPS output code. */
++const std::array<double, 256> &bpsLinear()
++{
++	static const std::array<double, 256> table = [] {
++		std::array<double, 256> t{};
++		for (unsigned int v = 0; v < 256; v++) {
++			const double code = v * 4.0 + 1.5;
++			unsigned int i = 0;
++			while (i < 255 && kBpsGamma[i + 1] < code)
++				i++;
++			const double span = std::max(1, kBpsGamma[i + 1] - kBpsGamma[i]);
++			const double frac = std::clamp((code - kBpsGamma[i]) / span, 0.0, 1.0);
++			t[v] = (i + frac) / 256.0;
++		}
++		return t;
++	}();
++	return table;
++}
++
++/* In-place orthonormal DCT-II (inverse = false) or DCT-III along a vector. */
++void dct(std::vector<double> &v, bool inverse)
++{
++	const unsigned int n = v.size();
++	std::vector<double> out(n, 0.0);
++	for (unsigned int k = 0; k < n; k++) {
++		for (unsigned int i = 0; i < n; i++) {
++			const double c = std::cos(M_PI * (inverse ? i : k) *
++						  (2 * (inverse ? k : i) + 1) / (2.0 * n));
++			const unsigned int f = inverse ? i : k;
++			const double scale = f ? std::sqrt(2.0 / n) : std::sqrt(1.0 / n);
++			out[k] += scale * c * v[i];
++		}
++	}
++	v = out;
++}
++
++void dct2d(std::vector<double> &m, unsigned int w, unsigned int h, bool inverse)
++{
++	std::vector<double> line;
++	for (unsigned int y = 0; y < h; y++) {
++		line.assign(m.begin() + y * w, m.begin() + (y + 1) * w);
++		dct(line, inverse);
++		std::copy(line.begin(), line.end(), m.begin() + y * w);
++	}
++	line.resize(h);
++	for (unsigned int x = 0; x < w; x++) {
++		for (unsigned int y = 0; y < h; y++)
++			line[y] = m[y * w + x];
++		dct(line, inverse);
++		for (unsigned int y = 0; y < h; y++)
++			m[y * w + x] = line[y];
++	}
++}
++
++void box3x3(std::vector<double> &m, unsigned int w, unsigned int h)
++{
++	std::vector<double> out(m.size());
++	for (unsigned int y = 0; y < h; y++) {
++		for (unsigned int x = 0; x < w; x++) {
++			double sum = 0;
++			for (int dy = -1; dy <= 1; dy++)
++				for (int dx = -1; dx <= 1; dx++) {
++					const int yy = std::clamp<int>(y + dy, 0, h - 1);
++					const int xx = std::clamp<int>(x + dx, 0, w - 1);
++					sum += m[yy * w + xx];
++				}
++			out[y * w + x] = sum / 9;
++		}
++	}
++	m = out;
++}
++
++} /* namespace */
++
++void SimpleCameraData::resetHardwareTintless(const Size &size)
++{
++	hardwareTintlessEnabled_ = false;
++	hardwareTintlessFramesUntilUpdate_ = 0;
++	hardwareTintlessSize_ = size;
++	hardwareTintlessField_.assign(2 * kTintlessX * kTintlessY, 0.0);
++	hardwareTintlessMesh_.clear();
++
++	if (!hardwareConverter_ || sensor_->model() != "sc1320cs")
++		return;
++	const char *env = utils::secure_getenv("LIBCAMERA_CAIHONG_TINTLESS");
++	if (env && std::string(env) == "0")
++		return;
++
++	const std::string path = "/lib/firmware/qcom/sm8650/bps-lsc-" +
++				 std::to_string(size.width) + "x" +
++				 std::to_string(size.height) + ".bin";
++	std::ifstream file(path, std::ios::binary);
++	std::vector<uint32_t> words(24 + 2 * kLscKnots);
++	if (!file.read(reinterpret_cast<char *>(words.data()),
++		       words.size() * sizeof(uint32_t)) || words[0] != 0x3143534c) {
++		LOG(SimplePipeline, Info) << "No static mesh " << path << "; tintless off";
++		return;
++	}
++
++	hardwareTintlessMesh_.resize(4 * kLscKnots);
++	for (unsigned int i = 0; i < kLscKnots; i++) {
++		const uint32_t red = words[24 + i];
++		const uint32_t blue = words[24 + kLscKnots + i];
++		hardwareTintlessMesh_[i] = (red & 0x3fff) / 1024.0;
++		hardwareTintlessMesh_[kLscKnots + i] = (red >> 14) / 1024.0;
++		hardwareTintlessMesh_[2 * kLscKnots + i] = (blue >> 14) / 1024.0;
++		hardwareTintlessMesh_[3 * kLscKnots + i] = (blue & 0x3fff) / 1024.0;
++	}
++	hardwareTintlessEnabled_ = true;
++	LOG(SimplePipeline, Info) << "Tintless on the static mesh " << path;
++}
++
++void SimpleCameraData::processHardwareTintless(FrameBuffer *buffer)
++{
++	static constexpr unsigned int kUpdateInterval = 3;	/* stock update_delay */
++	static constexpr unsigned int kSampleStep = 8;
++	static constexpr double kThreshold = 0.04;		/* tintless_threshold 4 % */
++	static constexpr double kTrace = 0.4;			/* trace_percentage */
++	static constexpr double kMaxGain = 15.999;
++	constexpr unsigned int W = kTintlessX, H = kTintlessY;
++
++	if (!hardwareTintlessEnabled_)
++		return;
++	if (hardwareTintlessFramesUntilUpdate_) {
++		--hardwareTintlessFramesUntilUpdate_;
++		return;
++	}
++	hardwareTintlessFramesUntilUpdate_ = kUpdateInterval;
++
++	Request *request = buffer->request();
++	const StreamConfiguration *configuration = nullptr;
++	for (const auto &[stream, output] : request->buffers()) {
++		if (output == buffer) {
++			configuration = &stream->configuration();
++			break;
++		}
++	}
++	/* The mesh is in sensor coordinates: only a full, unscaled output maps 1:1. */
++	if (!configuration || configuration->pixelFormat != formats::NV12 ||
++	    configuration->size != hardwareTintlessSize_ ||
++	    buffer->planes().size() < 2)
++		return;
++
++	const unsigned int width = configuration->size.width;
++	const unsigned int height = configuration->size.height;
++	const unsigned int stride = configuration->stride;
++
++	std::vector<DmaSyncer> dmaSyncers;
++	dmaSyncers.emplace_back(buffer->planes()[0].fd, DmaSyncer::SyncType::Read);
++	if (buffer->planes()[1].fd.get() != buffer->planes()[0].fd.get())
++		dmaSyncers.emplace_back(buffer->planes()[1].fd, DmaSyncer::SyncType::Read);
++	MappedFrameBuffer mapped(buffer, MappedFrameBuffer::MapFlag::Read);
++	if (!mapped.isValid() || mapped.planes().size() < 2 ||
++	    mapped.planes()[0].size() < static_cast<size_t>(stride) * height ||
++	    mapped.planes()[1].size() < static_cast<size_t>(stride) * (height / 2))
++		return;
++	const uint8_t *luma = mapped.planes()[0].data();
++	const uint8_t *chroma = mapped.planes()[1].data();
++	const auto &linear = bpsLinear();
++
++	/* Region means of linear R, G, B. */
++	std::vector<double> sum(3 * W * H, 0.0);
++	std::vector<unsigned int> count(W * H, 0);
++	for (unsigned int y = kSampleStep / 2; y < height; y += kSampleStep) {
++		const unsigned int ry = y * H / height;
++		const uint8_t *yRow = luma + static_cast<size_t>(y) * stride;
++		const uint8_t *uvRow = chroma + static_cast<size_t>(y / 2) * stride;
++		for (unsigned int x = kSampleStep / 2; x < width; x += kSampleStep) {
++			const double Y = yRow[x];
++			const double U = uvRow[x & ~1u] - 128.0;
++			const double V = uvRow[(x & ~1u) + 1] - 128.0;
++			const auto lin = [&](double v) {
++				return linear[std::clamp<int>(std::lround(v), 0, 255)];
++			};
++			const unsigned int r = ry * W + x * W / width;
++			sum[3 * r] += lin(Y + 1.402 * V);
++			sum[3 * r + 1] += lin(Y - 0.344136 * U - 0.714136 * V);
++			sum[3 * r + 2] += lin(Y + 1.772 * U);
++			count[r]++;
++		}
++	}
++
++	/* Log chroma under the static mesh alone. */
++	std::vector<double> chromaLog[2] = { std::vector<double>(W * H), std::vector<double>(W * H) };
++	for (unsigned int r = 0; r < W * H; r++) {
++		const double n = std::max(1u, count[r]);
++		const double red = std::max(sum[3 * r] / n, 1e-4);
++		const double green = std::max(sum[3 * r + 1] / n, 1e-4);
++		const double blue = std::max(sum[3 * r + 2] / n, 1e-4);
++		chromaLog[0][r] = std::log(red / green) + hardwareTintlessField_[r];
++		chromaLog[1][r] = std::log(blue / green) + hardwareTintlessField_[W * H + r];
++	}
++
++	/* Steps, joint edge rejection, mode 2 zero-mean rows and columns. */
++	std::vector<double> dx[2], dy[2];
++	for (unsigned int c = 0; c < 2; c++) {
++		dx[c].assign(W * H, 0.0);
++		dy[c].assign(W * H, 0.0);
++		for (unsigned int y = 0; y < H; y++)
++			for (unsigned int x = 0; x + 1 < W; x++)
++				dx[c][y * W + x] = chromaLog[c][y * W + x + 1] - chromaLog[c][y * W + x];
++		for (unsigned int y = 0; y + 1 < H; y++)
++			for (unsigned int x = 0; x < W; x++)
++				dy[c][y * W + x] = chromaLog[c][(y + 1) * W + x] - chromaLog[c][y * W + x];
++	}
++	unsigned int kept = 0;
++	for (unsigned int i = 0; i < W * H; i++) {
++		const bool killX = dx[0][i] * dx[0][i] + dx[1][i] * dx[1][i] > kThreshold * kThreshold;
++		const bool killY = dy[0][i] * dy[0][i] + dy[1][i] * dy[1][i] > kThreshold * kThreshold;
++		for (unsigned int c = 0; c < 2; c++) {
++			if (killX)
++				dx[c][i] = 0;
++			if (killY)
++				dy[c][i] = 0;
++		}
++		kept += !killX + !killY;
++	}
++	for (unsigned int c = 0; c < 2; c++) {
++		for (unsigned int y = 0; y < H; y++) {
++			double mean = 0;
++			for (unsigned int x = 0; x + 1 < W; x++)
++				mean += dx[c][y * W + x];
++			mean /= W - 1;
++			for (unsigned int x = 0; x + 1 < W; x++)
++				dx[c][y * W + x] -= mean;
++		}
++		for (unsigned int x = 0; x < W; x++) {
++			double mean = 0;
++			for (unsigned int y = 0; y + 1 < H; y++)
++				mean += dy[c][y * W + x];
++			mean /= H - 1;
++			for (unsigned int y = 0; y + 1 < H; y++)
++				dy[c][y * W + x] -= mean;
++		}
++	}
++
++	/* Too few smooth regions (a busy scene): keep the current correction. */
++	if (kept < W * H / 2)
++		return;
++
++	for (unsigned int c = 0; c < 2; c++) {
++		/* Divergence, then the Neumann Poisson solve. */
++		std::vector<double> field(W * H, 0.0);
++		for (unsigned int y = 0; y < H; y++)
++			for (unsigned int x = 0; x < W; x++) {
++				const unsigned int i = y * W + x;
++				double d = dx[c][i] + dy[c][i];
++				if (x)
++					d -= dx[c][i - 1];
++				if (y)
++					d -= dy[c][i - W];
++				field[i] = d;
++			}
++		dct2d(field, W, H, false);
++		for (unsigned int ky = 0; ky < H; ky++)
++			for (unsigned int kx = 0; kx < W; kx++) {
++				const double lambda = 2 * std::cos(M_PI * ky / H) - 2 +
++						      2 * std::cos(M_PI * kx / W) - 2;
++				field[ky * W + kx] = (kx || ky) ? field[ky * W + kx] / lambda : 0;
++			}
++		dct2d(field, W, H, true);
++		box3x3(field, W, H);
++
++		double *applied = &hardwareTintlessField_[c * W * H];
++		for (unsigned int i = 0; i < W * H; i++)
++			applied[i] = (1 - kTrace) * applied[i] + kTrace * field[i];
++	}
++
++	/* Field at the mesh knots (bilinear, linear extrapolation outside). */
++	const unsigned int pw = width / 2, ph = height / 2;
++	const unsigned int bw = (pw + 16 * 8 - 1) / (16 * 8) * 8;
++	const unsigned int bh = (ph + 12 * 8 - 1) / (12 * 8) * 8;
++	const double ox = (16.0 * bw - pw) / 2, oy = (12.0 * bh - ph) / 2;
++	const auto sampleField = [&](const double *f, double px, double py) {
++		const double fx = px / (pw / static_cast<double>(W)) - 0.5;
++		const double fy = py / (ph / static_cast<double>(H)) - 0.5;
++		const int ix = std::clamp<int>(std::floor(fx), 0, W - 2);
++		const int iy = std::clamp<int>(std::floor(fy), 0, H - 2);
++		const double tx = fx - ix, ty = fy - iy;
++		const auto at = [&](int x, int y) { return f[y * W + x]; };
++		return (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) +
++		       (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
++	};
++
++	std::vector<double> gains(hardwareTintlessMesh_);
++	double minimum = std::numeric_limits<double>::max();
++	for (unsigned int j = 0; j < kLscKnotsY; j++)
++		for (unsigned int i = 0; i < kLscKnotsX; i++) {
++			const unsigned int k = j * kLscKnotsX + i;
++			const double px = -ox + i * static_cast<double>(bw);
++			const double py = -oy + j * static_cast<double>(bh);
++			gains[k] *= std::exp(-sampleField(&hardwareTintlessField_[0], px, py));
++			gains[3 * kLscKnots + k] *= std::exp(-sampleField(&hardwareTintlessField_[W * H], px, py));
++			minimum = std::min({ minimum, gains[k], gains[3 * kLscKnots + k] });
++		}
++	const double scale = minimum < 1.001 ? 1.001 / minimum : 1.0;
++
++	std::vector<uint32_t> table(2 * kLscKnots);
++	const auto q = [](double g) {
++		return static_cast<uint32_t>(std::clamp<long>(std::lround(std::min(g, kMaxGain) * 1024),
++							       1024, 16383));
++	};
++	for (unsigned int k = 0; k < kLscKnots; k++) {
++		table[k] = q(gains[k] * scale) | q(gains[kLscKnots + k] * scale) << 14;
++		table[kLscKnots + k] = q(gains[3 * kLscKnots + k] * scale) |
++				       q(gains[2 * kLscKnots + k] * scale) << 14;
++	}
++
++	ControlList controls;
++	controls.set(kBpsLscTableCid, ControlValue(Span<const uint32_t>(table)));
++	for (Stream &stream : streams_) {
++		if (!converter_->isConfigured(&stream))
++			continue;
++		if (converter_->applyControls(&stream, controls)) {
++			LOG(SimplePipeline, Warning)
++				<< "BPS lacks the lens shading table control; tintless off";
++			hardwareTintlessEnabled_ = false;
++			return;
++		}
++	}
++	LOG(SimplePipeline, Debug)
++		<< "Tintless kept " << kept << " steps, corner R/B correction "
++		<< std::exp(-hardwareTintlessField_[0]) << "/"
++		<< std::exp(-hardwareTintlessField_[W * H]);
++}
++
+ /*
+  * caihong: contrast AF for the hardware converter path. The SoftISP's FocusFoM
+  * (stats focusSum * 1024 / samples) is not available here, so measure the same
+@@ -2348,6 +2720,7 @@ void SimpleCameraData::conversionOutputDone(FrameBuffer *buffer)
+ 	processHardwareAe(buffer);
+ 	processHardwareAwb(buffer);
+ 	processHardwareAf(buffer);
++	processHardwareTintless(buffer);
+ 
+ 	/* Complete the buffer and the request. */
+ 	Request *request = buffer->request();
+@@ -3013,6 +3386,11 @@ int SimplePipelineHandler::start(Camera *camera, const ControlList *controls)
+ 	data->delayedCtrls_->reset();
+ 	data->resetHardwareAe();
+ 	data->resetHardwareAwb();
++	{
++		V4L2DeviceFormat captureFormat;
++		if (!data->video_->getFormat(&captureFormat))
++			data->resetHardwareTintless(captureFormat.size);
++	}
+ 	data->frameStartSequence_ = 0;
+ 	data->frameStartSequences_.clear();
+ 	data->sensorControls_.clear();
+-- 
+2.56.0
+

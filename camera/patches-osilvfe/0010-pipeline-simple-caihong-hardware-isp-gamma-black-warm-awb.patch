@@ -1,0 +1,95 @@
+From: caihong-boot
+Subject: [PATCH] pipeline: simple: caihong: hardware ISP tuned for BPS gamma and black level
+
+With kernel patches 1097/1098 the BPS output is full-range, black-subtracted and gamma
+encoded, and red/blue_balance range 256..4096.
+- AE: black 0 (was 16), target mean 110 (was 96, chosen for linear output).
+- AWB: limits 256..4096; target slightly warm under warm light (red +8%, blue -8% at
+  ~2500 K, scaled by log(blue/red) of the balance, neutral in daylight) instead of grey;
+  the deadband is a 1% ratio error.
+- The 0008 locus constraint is now opt-in ("hardware-curve: true").
+---
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1862,7 +1862,7 @@
+ 			break;
+ 		}
+ 	}
+-	if (!awb || !(*awb)["hardware-curve"].get<bool>(true))
++	if (!awb || !(*awb)["hardware-curve"].get<bool>(false))
+ 		return;
+ 
+ 	std::map<unsigned int, std::pair<double, double>> curve;
+@@ -1973,8 +1973,9 @@
+ 	 */
+ 	static constexpr unsigned int kUpdateInterval = 8;
+ 	static constexpr unsigned int kSampleStep = 16;
+-	static constexpr double kBlackLevel = 16.0;
+-	static constexpr double kTargetMean = 96.0;
++	/* caihong: the BPS output is full-range with black subtracted and gamma on. */
++	static constexpr double kBlackLevel = 0.0;
++	static constexpr double kTargetMean = 110.0;
+ 	static constexpr double kTargetTolerance = 8.0;
+ 	static constexpr double kMaximumStep = 2.0;
+ 
+@@ -2086,12 +2087,20 @@
+ 	static constexpr unsigned int kLumaMinimum = 32;
+ 	static constexpr unsigned int kLumaMaximum = 224;
+ 	static constexpr int kNeutralLimit = 48;
+-	static constexpr double kDeadband = 1.5;
++	static constexpr double kDeadband = 0.01;
+ 	static constexpr double kAdaptation = 0.5;
+ 	static constexpr double kMinimumStep = 0.85;
+ 	static constexpr double kMaximumStep = 1.15;
+-	static constexpr int32_t kBalanceMinimum = 512;
+-	static constexpr int32_t kBalanceMaximum = 2048;
++	static constexpr int32_t kBalanceMinimum = 256;
++	static constexpr int32_t kBalanceMaximum = 4096;
++	/*
++	 * caihong: keep some warmth under warm light instead of a strict grey
++	 * target. The warmth index is how far the balance has moved towards
++	 * tungsten (log(blue/red) of ~1.87 at ~2500 K against the 5100 K vendor
++	 * gains); at full warmth red ends ~8% above green and blue ~8% below.
++	 */
++	static constexpr double kWarmthLogRange = 1.87;
++	static constexpr double kWarmth = 0.08;
+ 
+ 	if (!hardwareAwbEnabled_)
+ 		return;
+@@ -2186,9 +2195,11 @@
+ 		<< meanV << " balance " << hardwareAwbRed_ << "/"
+ 		<< hardwareAwbBlue_;
+ 
+-	if (std::abs(meanU - 128.0) <= kDeadband &&
+-	    std::abs(meanV - 128.0) <= kDeadband)
+-		return;
++	const double warmIndex = std::clamp(
++		std::log(static_cast<double>(hardwareAwbBlue_) / hardwareAwbRed_) /
++			kWarmthLogRange, 0.0, 1.0);
++	const double redTarget = 1.0 + kWarmth * warmIndex;
++	const double blueTarget = 1.0 - kWarmth * warmIndex;
+ 
+ 	const double red = meanY + 1.402 * (meanV - 128.0);
+ 	const double green = meanY - 0.344136 * (meanU - 128.0) -
+@@ -2197,12 +2208,15 @@
+ 	if (red <= 1.0 || green <= 1.0 || blue <= 1.0)
+ 		return;
+ 
+-	const double redStep = std::clamp(
+-		1.0 + (green / red - 1.0) * kAdaptation,
+-		kMinimumStep, kMaximumStep);
+-	const double blueStep = std::clamp(
+-		1.0 + (green / blue - 1.0) * kAdaptation,
+-		kMinimumStep, kMaximumStep);
++	const double redError = green * redTarget / red - 1.0;
++	const double blueError = green * blueTarget / blue - 1.0;
++	if (std::abs(redError) <= kDeadband && std::abs(blueError) <= kDeadband)
++		return;
++
++	const double redStep = std::clamp(1.0 + redError * kAdaptation,
++					  kMinimumStep, kMaximumStep);
++	const double blueStep = std::clamp(1.0 + blueError * kAdaptation,
++					   kMinimumStep, kMaximumStep);
+ 	int32_t nextRed = std::lround(hardwareAwbRed_ * redStep);
+ 	int32_t nextBlue = std::lround(hardwareAwbBlue_ * blueStep);
+ 	constrainHardwareAwb(&nextRed, &nextBlue);

@@ -1,0 +1,275 @@
+From: caihong-boot <caihong@localhost>
+Subject: [PATCH] pipeline: simple: caihong: hardware converter opt-in, SoftISP fallback
+
+Osilvfe's 13a0c386e makes qcom-camss use the BPS mem2mem node (qcom-camera-icp-bps)
+instead of the SoftISP and fails the match when the node is missing. On caihong the
+SoftISP stays the default (gamma, LSC, black level, denoise, contrast AF):
+- qcom-camss keeps swIspEnabled = true; the BPS is used only when
+  LIBCAMERA_CAIHONG_HWISP=1 (0 forces it off) or, without the variable, when the
+  configuration file sets "hardware_converter: true" for driver qcom-camss.
+- Node missing, failing to open, or unable to process any sensor mode: warning and
+  SoftISP, as without the switch. "software_isp" from the configuration file is honoured
+  again.
+- The BPS can't scale and snaps any size to its nearest striping profile. A sensor mode
+  is offered as processed only when the BPS outputs exactly the capture size; otherwise
+  raw only.
+---
+ src/libcamera/pipeline/simple/simple.cpp | 171 +++++++++++++++++------
+ 1 file changed, 130 insertions(+), 41 deletions(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 062cc1d3..0f04337d 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -264,8 +264,11 @@ struct SimplePipelineInfo {
+ 	 */
+ 	bool swIspEnabled;
+ 	/*
+-	 * Optional standalone V4L2 M2M converter name from sysfs. Unlike media
+-	 * graph converters, this converter is required when specified.
++	 * Optional standalone V4L2 M2M converter name from sysfs. It is used
++	 * instead of the Software ISP only when enabled at runtime (caihong:
++	 * LIBCAMERA_CAIHONG_HWISP=1, or "hardware_converter: true" for the
++	 * driver in the configuration file) and when the device exists and
++	 * can process the sensor's output. Otherwise the Software ISP is used.
+ 	 */
+ 	const char *converterDevice = nullptr;
+ };
+@@ -280,7 +283,7 @@ static const SimplePipelineInfo supportedDevices[] = {
+ 	{ "j721e-csi2rx", {}, true },
+ 	{ "mtk-seninf", { { "mtk-mdp", 3 } }, false },
+ 	{ "mxc-isi", {}, false },
+-	{ "qcom-camss", {}, false, "qcom-camera-icp-bps" },
++	{ "qcom-camss", {}, true, "qcom-camera-icp-bps" },
+ 	{ "sun6i-csi", {}, false },
+ };
+ 
+@@ -426,6 +429,7 @@ public:
+ 	unsigned int hardwareAwbFramesUntilUpdate_ = 0;
+ 	int32_t hardwareAwbRed_ = 1024;
+ 	int32_t hardwareAwbBlue_ = 1024;
++	bool hardwareConverter_ = false;
+ 	std::unique_ptr<SoftwareIsp> swIsp_;
+ 	SimpleFrames frameInfo_;
+ 	std::map<uint32_t, ControlList> sensorControls_;
+@@ -463,6 +467,8 @@ private:
+ 	std::map<uint32_t, Request *> pendingSingleFlashes_;
+ 
+ 	void tryPipeline(unsigned int code, const Size &size);
++	void createSoftwareIsp();
++	bool hardwareConverterUsable() const;
+ 	static std::vector<const MediaPad *> routedSourcePads(MediaPad *sink);
+ 
+ 	void tryCompleteRequest(Request *request);
+@@ -718,11 +724,16 @@ int SimpleCameraData::init()
+ 		converter_ = std::make_unique<V4L2M2MConverter>(
+ 			pipe->converterDeviceNode());
+ 		if (!converter_->isValid()) {
+-			LOG(SimplePipeline, Error)
+-				<< "Failed to open required converter "
+-				<< pipe->converterDeviceNode();
+-			return -ENODEV;
++			LOG(SimplePipeline, Warning)
++				<< "Failed to open hardware converter "
++				<< pipe->converterDeviceNode()
++				<< ", falling back to the software ISP";
++			converter_.reset();
+ 		}
++	}
++
++	if (converter_) {
++		hardwareConverter_ = true;
+ 
+ 		converter_->inputBufferReady.connect(this, &SimpleCameraData::conversionInputDone);
+ 		converter_->outputBufferReady.connect(this, &SimpleCameraData::conversionOutputDone);
+@@ -760,20 +771,8 @@ int SimpleCameraData::init()
+ 	/*
+ 	 * Instantiate Soft ISP if this is enabled for the given driver and no converter is used.
+ 	 */
+-	if (!converter_ && pipe->swIspEnabled()) {
+-		swIsp_ = std::make_unique<SoftwareIsp>(pipe, sensor_.get(), &controlInfo_);
+-		if (!swIsp_->isValid()) {
+-			LOG(SimplePipeline, Warning)
+-				<< "Failed to create software ISP, disabling software debayering";
+-			swIsp_.reset();
+-		} else {
+-			swIsp_->inputBufferReady.connect(this, &SimpleCameraData::conversionInputDone);
+-			swIsp_->outputBufferReady.connect(this, &SimpleCameraData::conversionOutputDone);
+-			swIsp_->ispStatsReady.connect(this, &SimpleCameraData::ispStatsReady);
+-			swIsp_->metadataReady.connect(this, &SimpleCameraData::metadataReady);
+-			swIsp_->setSensorControls.connect(this, &SimpleCameraData::setSensorControls);
+-		}
+-	}
++	if (!converter_)
++		createSoftwareIsp();
+ 
+ 	video_ = pipe->video(entities_.back().entity);
+ 	ASSERT(video_);
+@@ -795,6 +794,27 @@ int SimpleCameraData::init()
+ 			tryPipeline(code, size);
+ 	}
+ 
++	/*
++	 * caihong: the hardware converter only processes the sensor modes it
++	 * has striping tables for. If it can't process any, drop it and use
++	 * the Software ISP instead.
++	 */
++	if (hardwareConverter_ && !hardwareConverterUsable()) {
++		LOG(SimplePipeline, Warning)
++			<< "Hardware converter " << pipe->converterDeviceNode()
++			<< " can't process any sensor mode, falling back to the software ISP";
++		converter_.reset();
++		hardwareConverter_ = false;
++		hardwareAeEnabled_ = false;
++		hardwareAwbEnabled_ = false;
++		configs_.clear();
++		createSoftwareIsp();
++		for (unsigned int code : sensor_->mbusCodes()) {
++			for (const Size &size : sensor_->sizes(code))
++				tryPipeline(code, size);
++		}
++	}
++
+ 	if (configs_.empty()) {
+ 		LOG(SimplePipeline, Error) << "No valid configuration found";
+ 		return -EINVAL;
+@@ -1338,6 +1358,38 @@ void SimpleCameraData::updateAutoFocus(Request *request,
+  * pixel formats compatible with the media bus code. For each pixel format, store
+  * a full pipeline configuration in the configs_ vector.
+  */
++void SimpleCameraData::createSoftwareIsp()
++{
++	SimplePipelineHandler *pipe = SimpleCameraData::pipe();
++
++	if (!pipe->swIspEnabled())
++		return;
++
++	swIsp_ = std::make_unique<SoftwareIsp>(pipe, sensor_.get(), &controlInfo_);
++	if (!swIsp_->isValid()) {
++		LOG(SimplePipeline, Warning)
++			<< "Failed to create software ISP, disabling software debayering";
++		swIsp_.reset();
++	} else {
++		swIsp_->inputBufferReady.connect(this, &SimpleCameraData::conversionInputDone);
++		swIsp_->outputBufferReady.connect(this, &SimpleCameraData::conversionOutputDone);
++		swIsp_->ispStatsReady.connect(this, &SimpleCameraData::ispStatsReady);
++		swIsp_->metadataReady.connect(this, &SimpleCameraData::metadataReady);
++		swIsp_->setSensorControls.connect(this, &SimpleCameraData::setSensorControls);
++	}
++}
++
++bool SimpleCameraData::hardwareConverterUsable() const
++{
++	for (const Configuration &config : configs_) {
++		if (config.outputFormats.size() != 1 ||
++		    config.outputFormats[0] != config.captureFormat)
++			return true;
++	}
++
++	return false;
++}
++
+ void SimpleCameraData::tryPipeline(unsigned int code, const Size &size)
+ {
+ 	/*
+@@ -1389,6 +1441,21 @@ void SimpleCameraData::tryPipeline(unsigned int code, const Size &size)
+ 		if (converter_) {
+ 			config.outputFormats = converter_->formats(pixelFormat);
+ 			config.outputSizes = converter_->sizes(format.size);
++			/*
++			 * caihong: the BPS can't scale and snaps any size to its
++			 * nearest striping profile. Only use it when it outputs
++			 * exactly the capture size; otherwise offer raw only.
++			 */
++			if (hardwareConverter_ &&
++			    (config.outputFormats.empty() ||
++			     config.outputSizes.min != config.captureSize ||
++			     config.outputSizes.max != config.captureSize)) {
++				LOG(SimplePipeline, Debug)
++					<< "Hardware converter can't process "
++					<< pixelFormat << " " << config.captureSize;
++				config.outputFormats = { pixelFormat };
++				config.outputSizes = config.captureSize;
++			}
+ 		} else if (swIsp_) {
+ 			config.outputFormats = swIsp_->formats(pixelFormat);
+ 			config.outputSizes = swIsp_->sizes(pixelFormat, format.size);
+@@ -2921,15 +2988,46 @@ bool SimplePipelineHandler::matchDevice(std::shared_ptr<MediaDevice> media,
+ {
+ 	unsigned int numStreams = 1;
+ 
++	const GlobalConfiguration &configuration = cameraManager()->_d()->configuration();
++	const ValueNode *deviceConfig = nullptr;
++	for (const ValueNode &entry :
++	     configuration.configuration()["pipelines"]["simple"]["supported_devices"]
++		     .asList()) {
++		auto name = entry["driver"].get<std::string>();
++		if (name == info.driver) {
++			deviceConfig = &entry;
++			break;
++		}
++	}
++
++	converterDeviceNode_.clear();
+ 	if (info.converterDevice) {
+-		converterDeviceNode_ = findVideoDevice(info.converterDevice);
+-		if (converterDeviceNode_.empty()) {
+-			LOG(SimplePipeline, Error)
+-				<< "Required converter '" << info.converterDevice
+-				<< "' not found";
+-			return false;
++		/*
++		 * caihong: the hardware converter is opt-in. The environment
++		 * variable LIBCAMERA_CAIHONG_HWISP (1/0) overrides the
++		 * "hardware_converter" key of the driver's configuration entry.
++		 */
++		bool useHardware = deviceConfig
++					   ? (*deviceConfig)["hardware_converter"].get<bool>().value_or(false)
++					   : false;
++		const char *env = utils::secure_getenv("LIBCAMERA_CAIHONG_HWISP");
++		if (env && env[0])
++			useHardware = std::string(env) != "0";
++
++		if (useHardware) {
++			converterDeviceNode_ = findVideoDevice(info.converterDevice);
++			if (converterDeviceNode_.empty())
++				LOG(SimplePipeline, Warning)
++					<< "Hardware converter '" << info.converterDevice
++					<< "' not found, using the software ISP";
++			else
++				LOG(SimplePipeline, Info)
++					<< "Hardware converter '" << info.converterDevice
++					<< "' enabled at " << converterDeviceNode_;
+ 		}
++	}
+ 
++	if (!converterDeviceNode_.empty()) {
+ 		numStreams = 2;
+ 	} else {
+ 		for (const auto &[name, streams] : info.converters) {
+@@ -2953,20 +3051,11 @@ bool SimplePipelineHandler::matchDevice(std::shared_ptr<MediaDevice> media,
+ 	}
+ 
+ 	swIspEnabled_ = info.swIspEnabled;
+-	if (!info.converterDevice) {
+-		const GlobalConfiguration &configuration = cameraManager()->_d()->configuration();
+-		for (const ValueNode &entry :
+-		     configuration.configuration()["pipelines"]["simple"]["supported_devices"]
+-			     .asList()) {
+-			auto name = entry["driver"].get<std::string>();
+-			if (name == info.driver) {
+-				swIspEnabled_ = entry["software_isp"].get<bool>().value_or(swIspEnabled_);
+-				LOG(SimplePipeline, Debug)
+-					<< "Configuration file overrides software ISP for "
+-					<< info.driver << " to " << swIspEnabled_;
+-				break;
+-			}
+-		}
++	if (deviceConfig) {
++		swIspEnabled_ = (*deviceConfig)["software_isp"].get<bool>().value_or(swIspEnabled_);
++		LOG(SimplePipeline, Debug)
++			<< "Configuration file overrides software ISP for "
++			<< info.driver << " to " << swIspEnabled_;
+ 	}
+ 
+ 	/* Locate the sensors. */

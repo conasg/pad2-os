@@ -1,0 +1,35 @@
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -1957,10 +1957,15 @@
+     clutter_stage_view_get_frame_clock (stage_view);
+   ClutterFrameClockMode frame_clock_mode;
+   MetaKmsUpdate *kms_update;
+-  gboolean frame_sync_enabled = FALSE;
+-
+-  if (meta_output_is_vrr_enabled (onscreen_native->output))
+-    frame_sync_enabled = onscreen_native->frame_sync_requested;
++  gboolean vrr_requested = meta_output_is_vrr_enabled (onscreen_native->output);
++  gboolean frame_sync_enabled = vrr_requested && onscreen_native->frame_sync_requested;
++  gboolean kms_vrr_enabled;
++
++  /* A composited desktop can stretch idle scanout while keeping the normal
++   * damage-driven clock for Shell animations and windowed clients. */
++  kms_vrr_enabled = frame_sync_enabled ||
++    (vrr_requested &&
++     meta_output_get_info (onscreen_native->output)->connector_type == META_CONNECTOR_TYPE_DSI);
+ 
+   if (frame_sync_enabled != onscreen_native->frame_sync_enabled)
+     {
+@@ -1971,10 +1976,10 @@
+     }
+ 
+   if (crtc_state->vrr.supported &&
+-      frame_sync_enabled != crtc_state->vrr.enabled)
++      kms_vrr_enabled != crtc_state->vrr.enabled)
+     {
+       kms_update = meta_frame_native_ensure_kms_update (frame_native, kms_device);
+-      meta_kms_update_set_vrr (kms_update, kms_crtc, frame_sync_enabled);
++      meta_kms_update_set_vrr (kms_update, kms_crtc, kms_vrr_enabled);
+     }
+ }
+ 

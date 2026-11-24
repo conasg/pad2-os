@@ -1,0 +1,8 @@
+[Unit]
+Description=Boot menu: make %i the default (caihong-boot)
+
+[Service]
+Type=oneshot
+# Commits one new generation of the menu's saved-entry store with %i first in BootOrder;
+# nothing else changes (/usr/local/sbin/caihong-boot, boot-store-tool --default).
+ExecStart=/usr/local/sbin/caihong-boot default %i

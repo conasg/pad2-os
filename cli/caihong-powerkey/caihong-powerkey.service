@@ -1,0 +1,17 @@
+[Unit]
+Description=Power key: suspend when the screen is on, only wake it when off (caihong)
+After=systemd-udev-settle.service systemd-udevd.service systemd-logind.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/caihong-powerkey
+Restart=always
+RestartSec=1
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Save a crash minidump from the rawdump partition (read-only)
+Documentation=file:/usr/local/sbin/caihong-crash
+# skrimix's caihong-minidump-save.service, without the erase
+Requires=dev-disk-by\x2dpartlabel-rawdump.device
+After=dev-disk-by\x2dpartlabel-rawdump.device local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/caihong-crash --save
+# the partition is only read: the device cgroup allows UFS (sd) block devices read-only
+DevicePolicy=closed
+DeviceAllow=block-sd r
+ProtectSystem=strict
+StateDirectory=caihong-crash
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

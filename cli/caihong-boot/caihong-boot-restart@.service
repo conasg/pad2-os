@@ -1,0 +1,7 @@
+[Unit]
+Description=Boot menu: restart into %i once (caihong-boot)
+
+[Service]
+Type=oneshot
+# One-time: sets the PMIC restart reason and reboots; the saved default is unchanged.
+ExecStart=/usr/local/sbin/caihong-boot restart %i

@@ -1,0 +1,17 @@
+# From skrimix (https://github.com/skrimix), pmaports-caihong branch
+# opd2403-bringup, device/testing/device-oneplus-pineapple/caihong-shell-back.service;
+# path adjusted to the battery supply's shell_temp (linux/patches/1028).
+[Unit]
+Description=OnePlus Pad 2 shell-back temperature
+
+[Service]
+# The battery supply appears once the ADSP is up, possibly after this unit starts
+ExecStartPre=/bin/sh -c 'for i in $$(seq 120); do [ -e /sys/class/power_supply/qcom-battmgr-bat/shell_temp ] && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/libexec/caihong-shell-back
+ExecStopPost=-/bin/sh -c 'echo invalid > /sys/class/power_supply/qcom-battmgr-bat/shell_temp'
+ExecStopPost=-/bin/sh -c 'p=/sys/module/caihong_skin_control/parameters/skin_input_mc; [ ! -e "$p" ] || echo invalid > "$p"'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

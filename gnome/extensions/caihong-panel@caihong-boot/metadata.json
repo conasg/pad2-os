@@ -1,0 +1,8 @@
+{
+  "uuid": "caihong-panel@caihong-boot",
+  "name": "Caihong panel corners",
+  "description": "Keeps the top bar clear of the OnePlus Pad 2's rounded display corners.",
+  "shell-version": ["48", "49"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 2
+}

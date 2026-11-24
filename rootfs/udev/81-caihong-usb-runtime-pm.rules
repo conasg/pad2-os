@@ -1,0 +1,8 @@
+# caihong-boot (docs/research/2026-10-25-idle-power.md): let the USB controller and its
+# QMP combo PHY runtime-suspend. Both drivers call pm_runtime_forbid() at probe and leave
+# the opt-in to userspace. Only useful with the dual-role DTB (usb-role-switch): with
+# dr_mode=peripheral the controller never sees a disconnect and stays busy, and a cable
+# plugged in while it is suspended would not wake it.
+# Install: /etc/udev/rules.d/81-caihong-usb-runtime-pm.rules
+ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="dwc3-qcom", ATTR{power/control}="auto"
+ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="qcom-qmp-combo-phy", ATTR{power/control}="auto"

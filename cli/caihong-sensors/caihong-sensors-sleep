@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# /usr/lib/systemd/system-sleep/caihong-sensors (DRAFT; only if test T8 needs it)
+# An open SSC stream (mutter's accelerometer claim) keeps the ADSP sending QMI
+# indications over GLINK during s2idle, each one an IPCC doorbell that can wake the
+# APSS (docs/research/2026-10-25-adsp-doorbell-s2idle.md); mainline has no SMP2P
+# "sleepstate" bit to tell the sensors framework the APSS sleeps. Stop the proxy
+# before sleep (its clients re-claim when the D-Bus name returns) and start it after.
+# caihong-sensors (the FastRPC listener) keeps running: postmarketOS stops
+# hexagonrpcd on some phones because an RPC served across wake-up crashed the DSP;
+# T8 shows whether that applies here.
+case "$1" in
+  pre)  systemctl stop iio-sensor-proxy.service 2>/dev/null || true ;;
+  post) systemctl start --no-block iio-sensor-proxy.service 2>/dev/null || true ;;
+esac

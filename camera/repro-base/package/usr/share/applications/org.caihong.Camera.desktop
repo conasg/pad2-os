@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+Comment=Take photos and record video
+Exec=/opt/caihong-camera/bin/caihong-camera
+Icon=camera-photo
+Terminal=false
+Categories=AudioVideo;Video;Photography;
+StartupNotify=true

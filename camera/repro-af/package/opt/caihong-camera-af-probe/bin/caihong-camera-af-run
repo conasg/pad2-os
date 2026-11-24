@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+set -a
+. /opt/caihong-camera/camera.env
+set +a
+export LD_LIBRARY_PATH=/opt/caihong-camera-af-probe/lib
+export PYTHONPATH=/opt/caihong-camera-af-probe/lib/python3/dist-packages
+export LIBCAMERA_CAIHONG_AF_PROFILE=/opt/caihong-camera-af-probe/share/af-profile.yaml
+exec "$@"

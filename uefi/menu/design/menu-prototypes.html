@@ -1,0 +1,497 @@
+<title>Pad 2 Boot Menu Prototypes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a workbench page. One scaled 3000x2120 panel in the middle, the key
+   pad and scenario switches beside it, notes on each design underneath. */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --fg: #17191d;
+  --muted: #5d636d;
+  --line: #d9dce1;
+  --accent: #2f5d8a;
+  --accent-fg: #ffffff;
+  --key: #e7e9ed;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121418; --surface: #1a1d22; --fg: #e8eaee; --muted: #9aa1ac;
+    --line: #2c3038; --accent: #7fa7d1; --accent-fg: #0e1116; --key: #262a31; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121418; --surface: #1a1d22; --fg: #e8eaee; --muted: #9aa1ac;
+  --line: #2c3038; --accent: #7fa7d1; --accent-fg: #0e1116; --key: #262a31; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 22px; }
+header h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 6px 0 0; color: var(--muted); max-width: 70ch; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tab {
+  font: inherit; font-weight: 500; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  padding: 9px 14px; border-radius: 8px; cursor: pointer; display: flex; gap: 10px; align-items: baseline;
+}
+.tab b { font-family: var(--mono); font-weight: 500; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.tab[aria-selected="true"] b { color: inherit; opacity: .8; }
+.tab:focus-visible, .key:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .bench { grid-template-columns: minmax(0, 1fr); } }
+
+/* The tablet panel. Bezel only for orientation; the screen is always the device's own colours. */
+.device { background: #050608; border-radius: 22px; padding: 2.2%; box-shadow: 0 1px 0 var(--line); }
+.screen { position: relative; width: 100%; aspect-ratio: 3000 / 2120; max-width: 100%; overflow: hidden; background: #0e0f11; border-radius: 6px; }
+.panel { position: absolute; left: 0; top: 0; width: 3000px; height: 2120px; transform-origin: 0 0; font-family: var(--sans); color: #eceded; }
+.scale-note { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+.side { display: grid; gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0; font-weight: 600; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.key {
+  font: inherit; font-weight: 500; background: var(--key); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 8px; cursor: pointer; display: grid; gap: 2px; text-align: center;
+}
+.key small { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.key.power { grid-column: 1 / -1; }
+.key:active { transform: translateY(1px); }
+label.row { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); width: 100%; }
+.reset { font: inherit; border: 1px solid var(--line); background: transparent; color: var(--fg); border-radius: 8px; padding: 8px; cursor: pointer; }
+
+.notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 900px) { .notes { grid-template-columns: minmax(0, 1fr); } }
+.note { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.note.current { border-color: var(--accent); }
+.note h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.note h3 b { font-family: var(--mono); font-weight: 500; color: var(--muted); }
+.note p { margin: 0 0 8px; color: var(--muted); }
+.note ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.common { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.common h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
+.common ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+code { font-family: var(--mono); font-size: .92em; }
+
+/* ---- device drawing (all values are panel pixels; colours are the firmware palette) ---- */
+.panel * { box-sizing: border-box; }
+.t-title { font-size: 93px; font-weight: 500; line-height: 1; letter-spacing: -0.015em; }
+.t-item  { font-size: 70px; font-weight: 500; line-height: 1; letter-spacing: -0.01em; }
+.t-body  { font-size: 44px; font-weight: 400; line-height: 1.15; }
+.t-small { font-size: 36px; font-weight: 400; line-height: 1.15; }
+.abs { position: absolute; }
+.ico { display: block; color: inherit; }
+.ico svg { width: 100%; height: 100%; display: block; }
+.tux { width: 100%; height: 100%; background: currentColor; -webkit-mask: url(data:image/png;base64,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) center / contain no-repeat; mask: url(data:image/png;base64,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) center / contain no-repeat; mask-mode: luminance; -webkit-mask-source-type: luminance; }
+.bar { position: absolute; height: 6px; background: #1d1f22; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #8a9098; }
+.hint { color: #44484e; }
+.muted { color: #9aa1ac; }
+.err { color: #ff8a80; }
+.fade { transition: color 130ms linear, background-color 130ms linear; }
+@media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Pad 2 boot menu prototypes</h1>
+    <p>Three layouts for the UEFI menu, drawn at the panel's real 3000&times;2120 size with the firmware's own font sizes and colours. Use the keys on the right (or arrow keys and Enter) the way you would on the tablet. Every layout handles any number of entries, unavailable entries, power actions and a Removable disks entry.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Layout">
+    <button class="tab" role="tab" id="tab-A" data-d="A" aria-selected="true"><b>A</b>Shelf</button>
+    <button class="tab" role="tab" id="tab-B" data-d="B" aria-selected="false"><b>B</b>List and preview</button>
+    <button class="tab" role="tab" id="tab-C" data-d="C" aria-selected="false"><b>C</b>Focus</button>
+  </div>
+
+  <div class="bench">
+    <div>
+      <div class="device"><div class="screen" id="screen"><div class="panel" id="panel"></div></div></div>
+      <div class="scale-note" id="scaleNote">Panel shown at 1:4</div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <h2>Tablet keys</h2>
+        <div class="keys">
+          <button class="key" id="kUp"><span>Volume up</span><small>&uarr; or &larr;</small></button>
+          <button class="key" id="kDown"><span>Volume down</span><small>&darr; or &rarr;</small></button>
+          <button class="key power" id="kPower"><span>Power</span><small>Enter</small></button>
+        </div>
+        <button class="reset" id="kReset">Boot again (restart the countdown)</button>
+      </div>
+      <div class="card">
+        <h2>Scenario</h2>
+        <label for="set">Saved entries</label>
+        <select id="set">
+          <option value="typical">Typical: OxygenOS, Debian, Removable disks</option>
+          <option value="minimal">Two systems only</option>
+          <option value="many">Many: kernels, Shell, other OSes</option>
+        </select>
+        <label class="row"><input type="checkbox" id="unavail"> Android unavailable (recovery requested)</label>
+        <label class="row"><input type="checkbox" id="linuxRestart"> Came from a Linux restart</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes" id="notes">
+    <div class="note" data-d="A">
+      <h3><b>A</b>Shelf</h3>
+      <p>The old selector's look, grown to any number of entries. Big icons in a row, the name under each, the countdown as a thin line.</p>
+      <ul>
+        <li>Closest to what you already liked. Its drawing code (opaque text boxes, 4-bit icon masks, the fade) is in git history.</li>
+        <li>Up to four systems per row; more go onto pages. Reboot, Shut down and Fastboot sit as text below.</li>
+        <li>Big targets, so it suits touch later.</li>
+        <li>Two Debian kernels look alike, so the name has to carry the difference.</li>
+      </ul>
+    </div>
+    <div class="note" data-d="B">
+      <h3><b>B</b>List and preview</h3>
+      <p>A list on the left with each entry's kind underneath, a large icon and the countdown for the selected entry on the right.</p>
+      <ul>
+        <li>Scales best: eight or more entries and long names stay readable, and the list scrolls to keep the selection visible.</li>
+        <li>The second line ("Debian kernel 7.3.0-129", "EFI application") tells similar entries apart.</li>
+        <li>Most like PC firmware; slightly busier than A.</li>
+        <li>Needs a small and a large size of each icon.</li>
+      </ul>
+    </div>
+    <div class="note" data-d="C">
+      <h3><b>C</b>Focus</h3>
+      <p>One entry at a time, very large, with its neighbours dimmed at the edges and dots for position.</p>
+      <ul>
+        <li>The calmest and most tablet-like; with two or three systems it is the cleanest.</li>
+        <li>You can't see every option at once, and a long list is slow to step through with the volume keys.</li>
+        <li>Moving swaps the whole middle of the screen; in firmware that is a fade, not a slide, to avoid tearing.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="common">
+    <h2>The same in every layout</h2>
+    <ul>
+      <li><b>Chosen: A, Shelf, with Fastboot as a third action</b> (owner, 2026-11-17). Fastboot leaves ABL's "bootloader" restart reason in the PMIC, as Linux's <code>caihong-boot restart bootloader</code> does, then restarts.</li>
+      <li>Volume up moves back, Volume down moves forward; Power starts the highlighted entry on release. Any key stops the countdown.</li>
+      <li>The countdown names the entry it will start ("OxygenOS starts in 5 s"); after a Linux restart it counts down to Linux.</li>
+      <li>An unavailable entry stays in place, dimmed, with the reason under it instead of disappearing.</li>
+      <li>Choosing an entry shows its icon and "Starting &hellip;" until the system draws (installed today, without the icon).</li>
+      <li>Removable disks opens its own list: it starts USB only when you ask, finds drives with a bootable <code>\EFI\BOOT\BOOTAA64.EFI</code> and lists them, with Rescan and Back.</li>
+      <li>Only the four pre-rendered Inter sizes are used (93, 70, 44 and 36&nbsp;px), so no new font data is needed.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(() => {
+  const ICON = {
+    android: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="currentColor"><path d="M23 44a27 27 0 0 1 54 0z"/><rect x="34" y="11" width="3.4" height="13" rx="1.7" transform="rotate(-28 35.7 24)"/><rect x="62.6" y="11" width="3.4" height="13" rx="1.7" transform="rotate(28 64.3 24)"/><path d="M23 48h54v30a6 6 0 0 1-6 6H29a6 6 0 0 1-6-6z"/><rect x="11" y="48" width="9" height="27" rx="4.5"/><rect x="80" y="48" width="9" height="27" rx="4.5"/><rect x="33" y="80" width="9" height="16" rx="4.5"/><rect x="58" y="80" width="9" height="16" rx="4.5"/></g><g fill="#0e0f11"><circle cx="38" cy="33" r="3"/><circle cx="62" cy="33" r="3"/></g></svg>',
+    linux: '<div class="tux"></div>',
+    efi: '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M16 18h68a8 8 0 0 1 8 8v48a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8zm0 7a1 1 0 0 0-1 1v48a1 1 0 0 0 1 1h68a1 1 0 0 0 1-1V26a1 1 0 0 0-1-1z"/><path fill="currentColor" d="M26 37l5-5 16 16-16 16-5-5 11-11zM50 60h24v7H50z"/></svg>',
+    usb: '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M34 8h32v26H34zM41 16v6h6v-6zm12 0v6h6v-6z"/><path fill="currentColor" d="M28 36h44a4 4 0 0 1 4 4v46a6 6 0 0 1-6 6H30a6 6 0 0 1-6-6V40a4 4 0 0 1 4-4z"/></svg>',
+    reboot: '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" d="M78 50a28 28 0 1 1-9-20.6"/><path fill="currentColor" d="M60 12l22 4-6 21z"/></svg>',
+    fastboot: '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M56 6L20 56h24l-6 38 40-52H54z"/></svg>',
+    power: '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" d="M32 26a30 30 0 1 0 36 0M50 12v34"/></svg>'
+  };
+  const SETS = {
+    typical: [
+      { name: 'OxygenOS', kind: 'android', sub: 'Android 16' },
+      { name: 'Debian', kind: 'linux', sub: 'GNOME, kernel 7.3.0-129' },
+      { name: 'Removable disks', kind: 'usb', sub: 'Start from a USB drive', usb: true }
+    ],
+    minimal: [
+      { name: 'OxygenOS', kind: 'android', sub: 'Android 16' },
+      { name: 'Debian', kind: 'linux', sub: 'GNOME, kernel 7.3.0-129' }
+    ],
+    many: [
+      { name: 'OxygenOS', kind: 'android', sub: 'Android 16' },
+      { name: 'Debian', kind: 'linux', sub: 'GNOME, kernel 7.3.0-131' },
+      { name: 'Debian (previous kernel)', kind: 'linux', sub: 'GNOME, kernel 7.3.0-129' },
+      { name: 'postmarketOS', kind: 'linux', sub: 'Phosh, kernel 6.18' },
+      { name: 'UEFI Shell', kind: 'efi', sub: 'EFI application' },
+      { name: 'memtest86+', kind: 'efi', sub: 'EFI application' },
+      { name: 'Removable disks', kind: 'usb', sub: 'Start from a USB drive', usb: true }
+    ]
+  };
+  const POWER = [
+    { name: 'Reboot', kind: 'reboot', sub: 'Restart the tablet', power: true },
+    { name: 'Shut down', kind: 'power', sub: 'Turn the tablet off', power: true },
+    { name: 'Fastboot', kind: 'fastboot', sub: 'Restart into the bootloader', power: true }
+  ];
+  const TIMEOUT = 5;
+
+  const $ = id => document.getElementById(id);
+  const panel = $('panel'), screen = $('screen');
+  const S = { design: 'A', set: 'typical', unavail: false, linuxRestart: false,
+              sel: 0, counting: true, end: 0, view: 'menu', starting: null,
+              usbSel: 0, usbPhase: 'idle', usbTimer: 0, notice: '' };
+
+  try { const d = localStorage.getItem('pad2-proto-design'); if (d && 'ABC'.includes(d)) S.design = d; } catch (e) {}
+
+  function items() {
+    return SETS[S.set].map(e => ({ ...e, unavailable: S.unavail && e.kind === 'android',
+      reason: 'Recovery was requested' })).concat(POWER);
+  }
+  function defaultIndex(list) {
+    if (S.linuxRestart) { const i = list.findIndex(e => e.kind === 'linux'); if (i >= 0) return i; }
+    return 0;
+  }
+  function boot() {
+    clearTimeout(S.usbTimer);
+    const list = items();
+    S.view = 'menu'; S.starting = null; S.notice = '';
+    S.sel = defaultIndex(list);
+    S.counting = !list[S.sel].unavailable;
+    if (!S.counting) S.notice = 'OxygenOS can’t start: recovery was requested.';
+    S.end = performance.now() + TIMEOUT * 1000;
+    render();
+  }
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const icon = (kind, x, y, size, color, extra = '') =>
+    `<div class="abs ico fade" style="left:${x}px;top:${y}px;width:${size}px;height:${size}px;color:${color};${extra}">${ICON[kind]}</div>`;
+  const text = (cls, s, x, y, color, extra = '') =>
+    `<div class="abs ${cls} fade" style="left:${x}px;top:${y}px;color:${color};${extra}">${esc(s)}</div>`;
+  const centred = (cls, s, cx, y, color, w = 2400) =>
+    `<div class="abs ${cls} fade" style="left:${cx - w / 2}px;top:${y}px;width:${w}px;text-align:center;color:${color}">${esc(s)}</div>`;
+
+  function statusLine(list) {
+    if (S.notice) return { s: S.notice, c: '#ff8a80' };
+    if (!S.counting) return { s: '', c: '#9aa1ac' };
+    const left = Math.max(0, Math.ceil((S.end - performance.now()) / 1000));
+    return { s: `${list[defaultIndex(list)].name} starts in ${left} s`, c: '#9aa1ac' };
+  }
+  const HINT = 'Volume to choose, Power to start';
+
+  /* ---------- A: Shelf ---------- */
+  function drawA(list) {
+    const os = list.filter(e => !e.power), pw = list.filter(e => e.power);
+    const per = 4, selOs = S.sel < os.length ? S.sel : -1;
+    const page = selOs >= 0 ? Math.floor(selOs / per) : Math.floor((os.length - 1) / per);
+    const pages = Math.ceil(os.length / per);
+    const shown = os.slice(page * per, page * per + per);
+    const n = shown.length, gap = n <= 2 ? 1120 : n === 3 ? 820 : 640;
+    let h = '';
+    shown.forEach((e, k) => {
+      const i = page * per + k, on = i === S.sel;
+      const cx = 1500 + (k - (n - 1) / 2) * gap, size = n <= 2 ? 520 : 440;
+      const col = e.unavailable ? '#24262a' : on ? '#ecedef' : '#34373c';
+      h += icon(e.kind, cx - size / 2, 1150 - size, size, col);
+      h += centred('t-item', e.name, cx, 1250, e.unavailable ? '#4a4e55' : on ? '#ecedef' : '#666b73', gap - 40);
+      if (e.unavailable) h += centred('t-small', e.reason, cx, 1350, '#ff8a80', gap - 40);
+    });
+    if (pages > 1) {
+      h += centred('t-small', `${page + 1} of ${pages}`, 1500, 1395, '#666b73', 600);
+      if (page > 0) h += text('t-title', '‹', 120, 640, '#44484e');
+      if (page < pages - 1) h += text('t-title', '›', 2840, 640, '#44484e');
+    }
+    const st = statusLine(list);
+    h += `<div class="bar" style="left:1320px;top:1500px;width:360px"><i id="barfill" style="width:${S.counting ? 100 : 0}%"></i></div>`;
+    h += `<div id="status" class="abs t-body" style="left:300px;top:1590px;width:2400px;text-align:center;color:${st.c}">${esc(st.s)}</div>`;
+    const pwGap = 560, pwX = 1500 - (pw.length - 1) * pwGap / 2;
+    pw.forEach((e, k) => {
+      const i = os.length + k, on = i === S.sel, cx = pwX + k * pwGap;
+      h += icon(e.kind, cx - 130, 1800, 64, on ? '#ecedef' : '#44484e');
+      h += text('t-body', e.name, cx - 50, 1806, on ? '#ecedef' : '#666b73');
+      if (on) h += `<div class="abs" style="left:${cx - 140}px;top:1890px;width:${90 + e.name.length * 25}px;height:5px;background:#ecedef"></div>`;
+    });
+    h += centred('t-small', HINT, 1500, 2010, '#44484e');
+    return h;
+  }
+
+  /* ---------- B: List and preview ---------- */
+  function drawB(list) {
+    let h = '';
+    const os = list.filter(e => !e.power).length;
+    const rowH = 188, top = 250, maxRows = 8;
+    // Rows: boot entries, a divider gap, then power actions; keep selection visible.
+    const rows = list.map((e, i) => ({ e, i, y: 0 }));
+    let y = 0; rows.forEach(r => { if (r.i === os) y += 60; r.y = y; y += r.e.power ? 150 : rowH; });
+    const viewH = maxRows * rowH, selRow = rows[S.sel];
+    let scroll = 0;
+    if (y > viewH) scroll = Math.min(Math.max(0, selRow.y - viewH / 2 + rowH / 2), y - viewH);
+    h += `<div class="abs" style="left:180px;top:${top}px;width:1560px;height:${viewH}px;overflow:hidden">`;
+    rows.forEach(({ e, i, y: ry }) => {
+      const on = i === S.sel, yy = ry - scroll, hh = e.power ? 130 : rowH - 16;
+      if (yy + hh < 0 || yy > viewH) return;
+      if (i === os) h += `<div class="abs" style="left:40px;top:${yy - 34}px;width:1480px;height:2px;background:#1d1f22"></div>`;
+      h += `<div class="abs fade" style="left:0;top:${yy}px;width:1560px;height:${hh}px;border-radius:28px;background:${on ? '#1f232a' : 'transparent'}"></div>`;
+      const iz = e.power ? 64 : 104, ix = 48, iy = yy + (hh - iz) / 2;
+      const nameC = e.unavailable ? '#4a4e55' : on ? '#f2f4f7' : '#9aa1ac';
+      h += icon(e.kind, ix, iy, iz, e.unavailable ? '#2c2f34' : on ? '#ecedef' : '#5a5f67');
+      if (e.power) h += text('t-body', e.name, 160, yy + 40, nameC);
+      else {
+        h += text('t-item', e.name, 200, yy + 26, nameC, 'white-space:nowrap');
+        h += text('t-small', e.unavailable ? e.reason : e.sub, 202, yy + 112, e.unavailable ? '#ff8a80' : '#666b73', 'white-space:nowrap');
+      }
+    });
+    h += '</div>';
+    if (y > viewH) {
+      const thumbH = viewH * viewH / y, thumbY = top + scroll * viewH / y;
+      h += `<div class="abs" style="left:1770px;top:${top}px;width:6px;height:${viewH}px;background:#16181b"></div>`;
+      h += `<div class="abs" style="left:1770px;top:${thumbY}px;width:6px;height:${thumbH}px;background:#44484e"></div>`;
+    }
+    // Preview of the selected entry.
+    const e = list[S.sel];
+    h += `<div class="abs" style="left:1900px;top:250px;width:2px;height:${viewH}px;background:#16181b"></div>`;
+    h += icon(e.kind, 2160, 420, 480, e.unavailable ? '#2c2f34' : '#ecedef');
+    h += centred('t-item', e.name, 2400, 1010, '#ecedef', 900);
+    h += centred('t-small', e.unavailable ? e.reason : e.sub, 2400, 1110, e.unavailable ? '#ff8a80' : '#9aa1ac', 900);
+    const st = statusLine(list);
+    h += `<div class="bar" style="left:2220px;top:1300px;width:360px"><i id="barfill" style="width:${S.counting ? 100 : 0}%"></i></div>`;
+    h += `<div id="status" class="abs t-body" style="left:1950px;top:1380px;width:900px;text-align:center;color:${st.c}">${esc(st.s)}</div>`;
+    h += text('t-small', HINT, 228, 1950, '#44484e');
+    return h;
+  }
+
+  /* ---------- C: Focus ---------- */
+  function drawC(list) {
+    let h = '';
+    const e = list[S.sel], prev = list[S.sel - 1], next = list[S.sel + 1];
+    if (prev) { h += icon(prev.kind, -120, 560, 380, '#26292e'); h += text('t-body', prev.name, 40, 1000, '#3e4248'); }
+    if (next) { h += icon(next.kind, 2740, 560, 380, '#26292e'); h += `<div class="abs t-body" style="right:40px;top:1000px;color:#3e4248;text-align:right">${esc(next.name)}</div>`; }
+    const big = e.power ? 420 : 620;
+    h += icon(e.kind, 1500 - big / 2, 1130 - big, big, e.unavailable ? '#2c2f34' : '#ecedef');
+    h += centred('t-title', e.name, 1500, 1220, e.unavailable ? '#5a5f67' : '#ecedef');
+    h += centred('t-body', e.unavailable ? e.reason : e.sub, 1500, 1345, e.unavailable ? '#ff8a80' : '#9aa1ac');
+    // Position dots: power actions after a short gap.
+    const os = list.filter(x => !x.power).length;
+    const total = list.length, step = 54, width = (total - 1) * step + 40;
+    let x = 1500 - width / 2;
+    list.forEach((it, i) => {
+      if (i === os) x += 40;
+      const on = i === S.sel;
+      h += `<div class="abs fade" style="left:${x - (on ? 12 : 8)}px;top:${1520 - (on ? 12 : 8)}px;width:${on ? 24 : 16}px;height:${on ? 24 : 16}px;border-radius:50%;background:${on ? '#ecedef' : '#34373c'}"></div>`;
+      x += step;
+    });
+    const st = statusLine(list);
+    h += `<div class="bar" style="left:1320px;top:1640px;width:360px"><i id="barfill" style="width:${S.counting ? 100 : 0}%"></i></div>`;
+    h += `<div id="status" class="abs t-body" style="left:300px;top:1720px;width:2400px;text-align:center;color:${st.c}">${esc(st.s)}</div>`;
+    h += centred('t-small', HINT, 1500, 2010, '#44484e');
+    return h;
+  }
+
+  /* ---------- screens shared by all layouts ---------- */
+  function drawStarting(e) {
+    const verb = e.kind === 'power' ? 'Shutting down' : e.kind === 'reboot' ? 'Restarting' : e.kind === 'fastboot' ? 'Restarting into Fastboot' : `Starting ${e.name}`;
+    let h = `<div class="abs" style="inset:0;background:#000"></div>`;
+    h += icon(e.kind, 1500 - 200, 640, 400, '#ecedef');
+    h += centred('t-title', verb, 1500, 1170, '#f2f5f7');
+    h += centred('t-small', 'Prototype: Boot again to return', 1500, 2010, '#26292e');
+    return h;
+  }
+  function usbItems() {
+    const found = S.usbPhase === 'found' ? [{ name: 'SanDisk Ultra', sub: '32 GB, \\EFI\\BOOT\\BOOTAA64.EFI', kind: 'usb' },
+                                           { name: 'Debian installer', sub: 'Kingston DataTraveler, 16 GB', kind: 'linux' }] : [];
+    return found.concat([{ name: 'Rescan', act: 'rescan' }, { name: 'Back', act: 'back' }]);
+  }
+  function drawUsb() {
+    let h = text('t-title', 'Removable disks', 228, 230, '#ecedef');
+    const msg = S.usbPhase === 'scanning' ? 'Starting USB and looking for drives…'
+              : S.usbPhase === 'found' ? 'Two bootable drives found.' : 'No bootable drives found.';
+    h += text('t-body', msg, 230, 370, S.usbPhase === 'scanning' ? '#9aa1ac' : '#666b73');
+    usbItems().forEach((e, i) => {
+      const on = i === S.usbSel && S.usbPhase !== 'scanning', y = 520 + i * 190;
+      h += `<div class="abs fade" style="left:180px;top:${y}px;width:2640px;height:170px;border-radius:28px;background:${on ? '#1f232a' : 'transparent'}"></div>`;
+      if (!e.act) h += icon(e.kind, 228, y + 37, 96, on ? '#ecedef' : '#5a5f67');
+      const x = e.act ? 228 : 370;
+      h += text(e.sub ? 't-item' : 't-body', e.act === 'back' ? '‹  Back' : e.name, x, y + (e.sub ? 26 : 58), on ? '#f2f4f7' : '#9aa1ac');
+      if (e.sub) h += text('t-small', e.sub, x + 2, y + 112, '#666b73');
+    });
+    h += text('t-small', S.usbPhase === 'scanning' ? 'Please wait' : HINT, 228, 1950, '#44484e');
+    return h;
+  }
+
+  function render() {
+    const list = items();
+    let h;
+    if (S.view === 'starting') h = drawStarting(S.starting);
+    else if (S.view === 'usb') h = drawUsb();
+    else h = S.design === 'A' ? drawA(list) : S.design === 'B' ? drawB(list) : drawC(list);
+    panel.innerHTML = h;
+    document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.d === S.design)));
+    document.querySelectorAll('.note').forEach(n => n.classList.toggle('current', n.dataset.d === S.design));
+  }
+
+  function tick() {
+    if (S.view === 'menu' && S.counting) {
+      const list = items(), left = S.end - performance.now();
+      const fill = $('barfill'), st = $('status');
+      if (fill) fill.style.width = Math.max(0, left / (TIMEOUT * 10)) + '%';
+      if (st) st.textContent = statusLine(list).s;
+      if (left <= 0) { S.counting = false; activate(defaultIndex(list)); }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function stopCountdown() { if (S.counting) { S.counting = false; } }
+  function move(d) {
+    if (S.view === 'starting') return;
+    if (S.view === 'usb') {
+      if (S.usbPhase === 'scanning') return;
+      S.usbSel = Math.min(Math.max(0, S.usbSel + d), usbItems().length - 1);
+      return render();
+    }
+    stopCountdown(); S.notice = '';
+    S.sel = Math.min(Math.max(0, S.sel + d), items().length - 1); // stay put at the ends, as the selector did
+    render();
+  }
+  function scan() {
+    S.usbPhase = 'scanning'; S.usbSel = 0; render();
+    clearTimeout(S.usbTimer);
+    S.usbTimer = setTimeout(() => { S.usbPhase = 'found'; S.usbSel = 0; render(); }, 1600);
+  }
+  function activate(i) {
+    const list = items(), e = list[i];
+    if (e.unavailable) { S.notice = `${e.name} can’t start: ${e.reason.toLowerCase()}.`; return render(); }
+    if (e.usb) { S.view = 'usb'; return scan(); }
+    S.view = 'starting'; S.starting = e; render();
+  }
+  function power() {
+    if (S.view === 'starting') return;
+    if (S.view === 'usb') {
+      if (S.usbPhase === 'scanning') return;
+      const e = usbItems()[S.usbSel];
+      if (e.act === 'back') { S.view = 'menu'; S.counting = false; return render(); }
+      if (e.act === 'rescan') return scan();
+      S.view = 'starting'; S.starting = e; return render();
+    }
+    stopCountdown(); activate(S.sel);
+  }
+
+  $('kUp').onclick = () => move(-1);
+  $('kDown').onclick = () => move(1);
+  $('kPower').onclick = power;
+  $('kReset').onclick = boot;
+  document.addEventListener('keydown', ev => {
+    if (ev.target.closest && ev.target.closest('select, input')) return;
+    if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') { ev.preventDefault(); move(-1); }
+    else if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') { ev.preventDefault(); move(1); }
+    else if (ev.key === 'Enter' && !(ev.target.closest && ev.target.closest('button'))) { ev.preventDefault(); power(); }
+  });
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+    S.design = t.dataset.d;
+    try { localStorage.setItem('pad2-proto-design', S.design); } catch (e) {}
+    boot();
+  });
+  $('set').onchange = e => { S.set = e.target.value; boot(); };
+  $('unavail').onchange = e => { S.unavail = e.target.checked; boot(); };
+  $('linuxRestart').onchange = e => { S.linuxRestart = e.target.checked; boot(); };
+
+  const fit = () => {
+    const w = screen.clientWidth, k = w / 3000;
+    panel.style.transform = `scale(${k})`;
+    $('scaleNote').textContent = `Panel shown at about 1:${(1 / k).toFixed(1)} (3000×2120, 303 ppi on the tablet)`;
+  };
+  new ResizeObserver(fit).observe(screen);
+  fit(); boot(); requestAnimationFrame(tick);
+})();
+</script>
