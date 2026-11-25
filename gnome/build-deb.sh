@@ -66,7 +66,7 @@ DEB_BUILD_OPTIONS="${DEB_BUILD_OPTIONS:-nocheck}" dpkg-buildpackage -b --no-sign
 shopt -s nullglob
 for deb in ../*.deb; do
   case "$(basename "$deb")" in
-    *-dbgsym_*|*-doc_*|*-dev_*) continue ;;
+    *-dbgsym_*|*-doc_*|*-dev_*|*-tests_*|libmutter-test-*) continue ;;
   esac
   install -m 644 "$deb" /output/
 done
