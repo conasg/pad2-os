@@ -19,7 +19,7 @@ and dead code, and refactor until it would survive real upstream code review.
       `docs/`, `gnome/`, `packages/`, `rootfs/`, `scripts/`, `uefi/`), curate `blobs/`
       to runtime-only files, strip `camera125` fallback from `caihong-powerkey`, and
       unify `gnome/` into `gnome/build-deb.sh`.
-- [ ] **Build & verify the 4 GNOME Debian Trixie `.deb` packages** (`gnome/mutter`,
+- [x] **Build & verify the 4 GNOME Debian Trixie `.deb` packages** (`gnome/mutter`,
       `gnome/power`, `gnome/shell`, `gnome/settings`) — proving clean application
       against Trixie sources and retiring the initramfs RAM-overlay sleep machinery.
 - [ ] **UEFI `d20` clean source build** (`uefi/`):
