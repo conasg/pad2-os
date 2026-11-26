@@ -43,10 +43,20 @@ elif [ -d "$OUT/modroot/lib/modules" ]; then
   depmod -b $R $KV || true
 fi
 if [ -n "$FW" ]; then
-  mkdir -p $R/lib/firmware/qcom/sm8650
-  cp "$FW"/vendor_firmware_mnt/image/adsp* "$FW"/vendor_firmware_mnt/image/cdsp* $R/lib/firmware/qcom/sm8650/
-  cp "$FW"/vendor_firmware/gen70900_* "$FW"/vendor_firmware/gmu_gen70900.bin $R/lib/firmware/qcom/
-  echo "firmware: $(du -sh $R/lib/firmware | cut -f1)"
+  mkdir -p "$R/lib/firmware/qcom/sm8650" "$R/lib/firmware/qcom/sm8650/oneplus/caihong" "$R/lib/firmware/qcom/caihong"
+  if [ -d "$FW/qcom/sm8650" ]; then
+    # Clean pad2-os blobs/firmware/ layout
+    cp "$FW"/qcom/sm8650/adsp* "$FW"/qcom/sm8650/cdsp* "$R/lib/firmware/qcom/sm8650/"
+    cp "$FW"/qcom/gen70900_* "$FW"/qcom/gmu_gen70900.bin "$R/lib/firmware/qcom/"
+    [ -f "$FW/csot-ppc100hb1-1.fw" ] && cp "$FW/csot-ppc100hb1-1.fw" "$R/lib/firmware/"
+    [ -f "$FW/qcom/sm8650/oneplus/caihong/aw882xx_acf.bin" ] && cp "$FW/qcom/sm8650/oneplus/caihong/aw882xx_acf.bin" "$R/lib/firmware/qcom/sm8650/oneplus/caihong/"
+    [ -f "$FW/qcom/caihong/OnePlus-Pad-2-tplg.bin" ] && cp "$FW/qcom/caihong/OnePlus-Pad-2-tplg.bin" "$R/lib/firmware/qcom/caihong/"
+  else
+    # Legacy backup inventory/firmware layout
+    cp "$FW"/vendor_firmware_mnt/image/adsp* "$FW"/vendor_firmware_mnt/image/cdsp* "$R/lib/firmware/qcom/sm8650/"
+    cp "$FW"/vendor_firmware/gen70900_* "$FW"/vendor_firmware/gmu_gen70900.bin "$R/lib/firmware/qcom/"
+  fi
+  echo "firmware: $(du -sh "$R/lib/firmware" | cut -f1)"
 fi
 [ -n "$EXTRA_FW" ] && { mkdir -p $R/lib/firmware && cp -a "$EXTRA_FW"/. $R/lib/firmware/; echo "extra firmware: $(du -sh "$EXTRA_FW" | cut -f1)"; }
 [ -n "$EXTRA_ROOT" ] && { cp -a "$EXTRA_ROOT"/. $R/; echo "extra root: $(ls "$EXTRA_ROOT" | tr '\n' ' ')"; }

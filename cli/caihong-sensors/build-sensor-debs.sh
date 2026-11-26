@@ -15,7 +15,7 @@
 #     debian:trixie bash /src/linux/sensors/build-sensor-debs.sh /out /src
 set -euo pipefail
 OUT=$1; SRC=$2
-D=${DRAFT_DIR:-$SRC/linux/sensors}          # this directory (unit, rule, patch, listener)
+D=${DRAFT_DIR:-$SRC/cli/caihong-sensors}    # this directory (unit, rule, patch, listener)
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates curl patch dpkg-dev \
@@ -83,11 +83,14 @@ install -Dm644 $D/81-caihong-sensors.rules $C/usr/lib/udev/rules.d/81-caihong-se
 install -Dm644 $D/iio-sensor-proxy-10-caihong.conf \
   $C/usr/lib/systemd/system/iio-sensor-proxy.service.d/10-caihong.conf
 mkdir -p $C/usr/share/caihong/sensors
-cp -a $SRC/build/sensors-data/. $C/usr/share/caihong/sensors/
+cp -a $SRC/blobs/sensors/. $C/usr/share/caihong/sensors/
+rm -f $C/usr/share/caihong/sensors/.gitkeep
 # registry seed: copied to /var/lib/caihong-persist/sensors once (postinst), never overwritten,
 # so the ADSP's own updates (gyro calibration) survive package upgrades
-mkdir -p $C/usr/share/caihong/sensors-seed
-cp -a $SRC/build/unit/sensors/registry $C/usr/share/caihong/sensors-seed/
+if [ -d "$SRC/blobs/unit/sensors/registry" ]; then
+  mkdir -p $C/usr/share/caihong/sensors-seed
+  cp -a $SRC/blobs/unit/sensors/registry $C/usr/share/caihong/sensors-seed/
+fi
 
 # --- packages
 deb() { # dir name version depends description [extra control lines]
@@ -110,7 +113,7 @@ cat > $C/DEBIAN/postinst <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
-  if [ ! -e /var/lib/caihong-persist/sensors/registry ]; then
+  if [ ! -e /var/lib/caihong-persist/sensors/registry ] && [ -d /usr/share/caihong/sensors-seed/registry ]; then
     install -d -m 700 /var/lib/caihong-persist/sensors
     cp -a /usr/share/caihong/sensors-seed/registry /var/lib/caihong-persist/sensors/
   fi

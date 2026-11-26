@@ -4,7 +4,7 @@
 set -e
 R=${1:-}
 T=$(dirname "$0")
-B=$T/../../linux/rootfs/bootnext
+B=$T/../../cli/caihong-boot
 install -D -m 755 "$T/tablet-settings.py" "$R/usr/local/bin/tablet-settings"
 install -D -m 644 "$T/tablet-settings.desktop" "$R/usr/share/applications/tablet-settings.desktop"
 install -D -m 755 "$B/caihong-boot" "$R/usr/local/sbin/caihong-boot"
