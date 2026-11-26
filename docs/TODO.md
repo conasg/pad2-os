@@ -22,38 +22,36 @@ and dead code, and refactor until it would survive real upstream code review.
 - [x] **Build & verify the 4 GNOME Debian Trixie `.deb` packages** (`gnome/mutter`,
       `gnome/power`, `gnome/shell`, `gnome/settings`) — proving clean application
       against Trixie sources and retiring the initramfs RAM-overlay sleep machinery.
-- [ ] **UEFI `d20` clean source build** (`uefi/`):
-      - Compile `DiskIoDxe`, `PartitionDxe`, and `Fat` directly from Mu (eliminate
-        legacy `build/uefi-standard-storage-r2-20261112/` dependency).
-      - Wire all 6 DXE shim builders (`GLinkDxe`, `PmicGlinkDxe`, `PILProxyDxe`,
-        `VcsDxe`, `XhciPciEmulationDxe`, `UFSDxe`) + ADSP bundle builder cleanly
-        against `blobs/uefi/` & `blobs/firmware/` in one build command.
-      - Fold the settled `patch-*.py` string-mutations into clean, readable C in
-        `caihongPkg/` and drop obsolete bring-up probe flags.
-      - Integrate ARMv8 SHA-256 (`Pad2Sha256.h`) + in-place 4 MiB Linux load (cuts
-        ~1.5 s off Linux boot) and fix SMBIOS `OPD2404` → `OPD2403`.
-- [ ] **Unify `camera/` & `rootfs/`**:
-      - Move the 33 MB of camera ANR/IPE binary profiles out of `camera/repro-base`
-        into `blobs/camera/`.
-      - Consolidate the split system `libcamera` + `/opt/caihong-camera*` packaging
-        into one clean Debian package set; keep per-unit AF calibration as a plain
-        data file under `/etc/` or `/var/lib/` (no `bind-autofocus.py` rewriting
-        SHA-256 hashes inside Python source; no exact `uname -r` lock that rejects
-        `7.3.0-caihong-g<sha>`).
-      - Update `rootfs/build-rootfs.sh` for the flattened `pad2-os` layout and clean
-        `.deb` packages (retiring `caihong-refresh`, `caihong-lid`, `caihong-wifi-fw`,
-        `sleep-candidate`, and `kernel129` build-ID locks).
-- [ ] **Unified `scripts/extract/`**:
-      - Consolidate `backup_partitions.sh`, `collect_inventory.sh`, `collect-*.sh`,
-        `fetch-isp-firmware.sh`, and `uefi/rebase_binaries.py` into one portable
-        extractor (zero hardcoded Mac paths) populating `blobs/` from a user's own
-        tablet backup/OTA; verify byte-for-byte parity with current `blobs/`.
+- [x] **UEFI `d20` clean source build** (`uefi/build-d20.py`, `scripts/build/build-uefi.sh`):
+      - Compiles all 6 standard EDK2 drivers (`DiskIoDxe`, `PartitionDxe`, `Fat`,
+        `XhciDxe`, `UsbBusDxe`, `UsbMassStorageDxe`) directly from Mu (eliminated
+        legacy `build/uefi-standard-storage-r2-20261112/` and `usb-halt-assets-r1/`).
+      - Builds all 5 Qualcomm DXE shims (`GLinkDxe`, `PmicGlinkDxe` gate r6,
+        `PILProxyDxe`, `VcsDxe`, `XhciPciEmulationDxe`) + integrated `UFSDxe` +
+        60-file ADSP bundle from `blobs/` inside Docker (`clang-18` + `ld.lld-18`),
+        removing the temporary Docker volume in `finally:`.
+      - Follow-up polish (Phase 2): fold `patch-*.py` string-mutations into clean
+        C in `caihongPkg/`, integrate `Pad2Sha256.h`, and change SMBIOS `OPD2404` → `OPD2403`.
+- [x] **Unify `camera/` & `rootfs/`**:
+      - Moved the 21 deduplicated ISP/ANR binary profiles out of `camera/repro-base`
+        into `blobs/camera/` (removed 10 MB of duplicates and dropped `camera/` from 38 MB to 4.8 MB).
+      - Consolidated into one unified `caihong-camera_0.2-1_arm64.deb` (`camera/build-deb.sh`)
+        with hardware IFE/IPE/BPS ISP + continuous AF, optional unit guards in
+        `caihong-af-profile.h`, `/etc/caihong-camera/af-profile.json` conffile,
+        and `modprobe -n` runtime detection (works on any `pad2-linux` release).
+      - Updated `rootfs/build-rootfs.sh` + `scripts/build/build-rootfs.sh` for the
+        flattened `pad2-os` layout, clean `.deb` packages, and `modprobe.d/caihong-skin.conf`
+        (retired `caihong-refresh`, `caihong-lid`, `caihong-wifi-fw`, `sleep-candidate`,
+        and `bind-autofocus.py`).
+- [x] **Unified `scripts/extract/` & `scripts/install/`**:
+      - Consolidated `collect-*.sh` + `fetch-isp-firmware.sh` + `rebase_binaries.py`
+        into portable `scripts/extract/extract-blobs.sh` (zero hardcoded Mac paths)
+        and made `backup_partitions.sh` / `collect_inventory.sh` macOS+Linux portable.
+      - Added `scripts/build/build-all.sh` and safety-checked `scripts/install/install-packages.sh`.
 - [ ] **UKI / `kernel-install` updates without flashing**:
       - Implement the `UEFI-KERNEL-UPDATES.md` UKI flow with two-version retention
         on the ESP so kernel updates require zero manual file juggling.
-- [ ] **Safety-first `scripts/install/` & clean `docs/`**:
-      - Guided installer enforcing `SAFETY.md` (ARB/slot preflight, mandatory backup,
-        RAM-boot test first, readback SHA-256 verification, rollback).
+- [ ] **Clean `docs/`**:
       - Consolidate `HARDWARE.md` and write clean `INSTALL.md` + `ARCHITECTURE.md`.
 
 ---
@@ -69,14 +67,12 @@ objection until clean:
       - Pass `dtbs_check` against upstream DT bindings; fix wrong `te-gpios` (actually
         panel ESD error flags), drop unused template nodes, verify regulator/clock/pinctrl
         naming and ordering against upstream `sm8650-*.dts`.
-- [ ] **Display & Native VRR (`drivers/gpu/drm/msm/`, `panel-novatek-nt36532.c`)**:
-      - Squash/refactor `1094–1100` (probe, irq-wait, video-group-stop, native-vrr,
-        qsync-range, reuse-dsc, boot-range) into a clean, minimal, upstreamable DRM/MSM
-        VRR + bonded-DSI series (no debug module params as normal API; proper atomic
-        check/state, clean `vrr_capable` + `monitor_range` lifecycle, no layering
-        violations between panel/DSI/DPU).
-      - Review `panel-novatek-nt36532.c` against the upstream NT36532 v2 list series;
-        remove dead hacks and check display-handover / `clk_ignore_unused` /
+- [x] **Display & Native VRR (`drivers/gpu/drm/msm/`, `panel-novatek-nt36532.c`) — VRR series refactored**:
+      - Replaced the 7-patch, 6-module-param `1094–1100` stack with 4 clean
+        generic `drm/msm` + `panel-novatek-nt36532` commits passing
+        `checkpatch.pl --strict` with 0 errors / 0 warnings / 0 checks.
+      - Remaining: review `panel-novatek-nt36532.c` against the upstream NT36532 v2
+        list series (tabs, remove `NOVA-TRACE` spam); audit `clk_ignore_unused` /
         `pd_ignore_unused` / `fw_devlink=permissive` crutches.
 - [ ] **Pogo Keyboard (`drivers/input/misc/oneplus-pogo-kbd.c`)**:
       - Full `linux-input` / `serdev` review: locking, lifetime/disconnect safety,

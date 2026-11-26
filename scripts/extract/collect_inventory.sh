@@ -1,5 +1,6 @@
-#!/bin/zsh
-# Read-only hardware inventory of the OnePlus Pad 2 running LineageOS, for the mainline port.
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only hardware inventory of the OnePlus Pad 2 running Android/LineageOS.
 # Assumes adb is already root (does NOT restart adbd, so it can run alongside a backup).
 set -u
 OUT=${1:?usage: collect_inventory.sh OUTDIR}
