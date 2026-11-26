@@ -63,41 +63,50 @@ linux-media / linux-input / linux-pm / linux-arm-msm / GNOME) and refactor every
 objection until clean:
 
 ### `pad2-linux` (Kernel)
-- [ ] **DTS (`arch/arm64/boot/dts/qcom/sm8650-oneplus-caihong.dts`)**:
-      - Pass `dtbs_check` against upstream DT bindings; fix wrong `te-gpios` (actually
-        panel ESD error flags), drop unused template nodes, verify regulator/clock/pinctrl
-        naming and ordering against upstream `sm8650-*.dts`.
-- [x] **Display & Native VRR (`drivers/gpu/drm/msm/`, `panel-novatek-nt36532.c`) — VRR series refactored**:
-      - Replaced the 7-patch, 6-module-param `1094–1100` stack with 4 clean
-        generic `drm/msm` + `panel-novatek-nt36532` commits passing
-        `checkpatch.pl --strict` with 0 errors / 0 warnings / 0 checks.
-      - Remaining: review `panel-novatek-nt36532.c` against the upstream NT36532 v2
-        list series (tabs, remove `NOVA-TRACE` spam); audit `clk_ignore_unused` /
-        `pd_ignore_unused` / `fw_devlink=permissive` crutches.
-- [ ] **Pogo Keyboard (`drivers/input/misc/oneplus-pogo-kbd.c`)**:
-      - Full `linux-input` / `serdev` review: locking, lifetime/disconnect safety,
-        power management (suspend/resume), standard HID/input keycodes, clean DT
-        binding YAML, `checkpatch.pl --strict` clean.
-- [ ] **Touchscreen (`drivers/input/touchscreen/novatek_nt36532_ts.c`)**:
-      - Fix repeated input-device registration during probe deferral; clean up firmware
-        loading; prepare clean `MT_TOOL_PALM` and charger-noise hooks.
-- [ ] **Skin Thermal Controller (`drivers/thermal/qcom/caihong_skin_control.c`)**:
-      - Critique & redesign for upstream `linux-pm`: replace ad-hoc module-param sysfs
-        (`skin_input_mc`) + `backlight->ops` pointer monkey-patching with standard
-        thermal framework (thermal zones + cooling devices, or proper backlight max
-        brightness limit API) and evaluate folding the 7-thermistor formula from
-        `caihong-shell-back` into the kernel/thermal DT.
-- [ ] **Power / Battery (`drivers/power/supply/qcom_battmgr.c`)**:
-      - Remove leftover one-off `caihong-icl-probe.h` experiment; fix deprecated
-        workqueue & log noise; ensure clean upstreamable `qcom_battmgr` behavior.
+- [x] **DTS (`arch/arm64/boot/dts/qcom/sm8650-oneplus-caihong.dts`) — W=1 graph/bus audit**:
+      - Removed leftover touchscreen properties (`spi-max-frequency`, `interrupts`,
+        `touch-controller`) from `mdss_dsi0_panel` (eliminating `spi_bus_bridge`),
+        added `#address-cells`/`#size-cells` to panel `ports`, moved `panel0_in`/`panel1_in`
+        labels onto `endpoint` nodes (clearing all `graph_port`/`graph_endpoint` warnings),
+        added unit address to `lost_reg_mem`, and deleted dead commented-out blocks and
+        unused `oplus_secure_common` (`49fc27f1e`).
+      - Remaining: full `dtbs_check` against YAML schemas and `te-gpios` ESD audit.
+- [x] **Display & Native VRR (`drivers/gpu/drm/msm/`, `panel-novatek-nt36532.c`)**:
+      - Replaced the 7-patch, 6-module-param `1094–1100` stack with 4 clean generic
+        `drm/msm` + `panel-novatek-nt36532` commits (0 checkpatch issues).
+      - Refactored `panel-novatek-nt36532.c` (1215 → 653 lines, `fad695a94`): removed
+        the 320-line `manual_dcs` sysfs debug backdoor, 5 unused DSC `module_param`s,
+        dead commented-out `drm_bridge` code, and `NOVA-TRACE:` `dev_info` spam.
+      - Remaining: audit `clk_ignore_unused` / `pd_ignore_unused` / `fw_devlink=permissive`.
+- [x] **Pogo Keyboard (`drivers/input/misc/oneplus-pogo-kbd.c`) (`b3271a178`)**:
+      - Fixed `pogo_remove()` re-arming detect IRQ, fixed `pogo_suspend()` `sleeping`
+        ordering race vs `pogo_detect_irq()`, added `smp_store_release()`/`smp_load_acquire()`
+        and `READ_ONCE()`/`WRITE_ONCE()` on shared state, and cleared all `checkpatch --strict`
+        code issues. (DT binding YAML still to add for upstream submission.)
+- [x] **Touchscreen (`drivers/input/touchscreen/novatek_nt36532_ts.c`) (`fd732ac5f`)**:
+      - Stripped ~1,000 lines of commented-out vendor code (2033 → 958 lines), pre-allocated
+        DMA-safe SPI buffers, fixed firmware header/partition OOB bounds checks and
+        truncated `NVT_DMA_CRC_FLAG_ADDR`, checked all upload errors, replaced `mdelay()`
+        with `usleep_range()`, and tracked `irq_enabled` cleanly across panel callbacks.
+- [x] **Backlight & Skin Thermal Controller (`ktz8866.c`, `caihong_skin_control.c`) (`7b7754180`)**:
+      - Added native `brightness_cap` + `ktz8866_set_brightness_cap()` in `ktz8866.c`,
+        eliminating `bd->ops` monkey-patching in `caihong_skin_control.c`; dropped
+        `SKIN_TEST` dead code and unused `profile` param; 0 checkpatch issues.
+      - Future: evaluate migrating from `caihong-shell-back` userspace input to full
+        in-kernel thermal zone + cooling device integration.
+- [x] **Power / Battery (`drivers/power/supply/qcom_battmgr.c`) (`0de185b8d`)**:
+      - Deleted private `caihong-icl-probe.h` experiment and unused
+        `POWER_SUPPLY_PROP_USB_OTG_SWITCH` (restoring unmodified `include/linux/power_supply.h`),
+        autocancelled Oplus work items via `devm`, gated Oplus hooks on `oplus_fw`, and
+        downgraded notification spam to `dev_dbg`.
+- [x] **SoC / Audio (`caihong_usb_mode_wake.c`, `pad2_minidump.c`, `sound/soc/qcom/caihong.c`) (`8d3a6f157`, `49fc27f1e`)**:
+      - Fixed `nvmem_cell_read()` length check, moved wake-IRQ teardown to `devm`,
+        validated SMEM minidump TOC size + added `wmb()`, and cleared all checkpatch
+        items in `sound/soc/qcom/caihong.c`.
 - [ ] **Camera Stack (`camss/`, `camera-icp/`, `sc1320cs.c`, `sc820cs.c`, `gt9772.c`)**:
-      - Audit for `linux-media` standards: eliminate `.inc` C-file inclusion hacks
-        (`camss-caihong-*.inc`), giant hardcoded register/ANR tables where DT/firmware
-        belongs, clean V4L2 subdev/PM runtime handling, proper bindings & KUnit hygiene.
-- [ ] **Platform / SoC / Audio / Wi-Fi (`soc/qcom`, `sound/soc/qcom`, `ath12k`)**:
-      - Audit every patch against upstream 7.3+ (drop already-upstreamed or dead
-        workarounds, verify suspend/RPMh/MM1 keepalive cleanly, check `caihong.c` ASoC
-        machine driver and `pad2_minidump.c`).
+      - Cleaned `sc820cs.c` video-mode coding style (`1e25b9210`, 0 errors).
+      - Remaining (dedicated ISP pass after clean boot qualification): audit
+        `qcom_camera_icp_main.c`, `qcom-camera-icp-bps.c`, and `camss-caihong-*.inc`.
 - [ ] **Kernel Config (`caihong_defconfig`)**:
       - Trim unused server/ACPI/CAN/L2TP/IPVS/UDF/NVDIMM/etc. bloat once our first
         clean boot passes, drop debug `CONFIG_PANIC_ON_OOPS` leftovers where appropriate,
@@ -107,10 +116,12 @@ objection until clean:
 - [ ] **UEFI (`uefi/menu/`)**:
       - Replace string-patching Python layers with clean EDK2/Mu C modules; clear
         separation between platform drivers, menu UI, storage store, and USB hot-plug.
-- [ ] **GNOME patches (`gnome/`)**:
-      - Upstream-review all 4 patchsets (e.g. generic sysfs battery capacity lookup in
-        `gnome/settings` instead of hardcoding `"qcom-battmgr-bat"`, clean upstreamable
-        `mutter` VRR and `gsd-power` fixes).
+- [x] **GNOME patches (`gnome/`)**:
+      - Generalized `gnome/settings` battery capacity lookup to read `charge_full_design`
+        from the device's own `native-path` under `/sys/class/power_supply/` (validated
+        against path traversal) instead of hardcoding `"qcom-battmgr-bat"`, and verified
+        clean Trixie `.deb` rebuild.
+      - Remaining: upstream submission polish for `mutter` VRR and `gsd-power`.
 - [ ] **Apps & CLI (`apps/`, `cli/`)**:
       - Remove root `sudoers` requirement from `caihong-monitor` (or scope read-only
         telemetry cleanly); evolve `tablet-settings` into a clean OEM-style hardware

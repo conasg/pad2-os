@@ -271,7 +271,7 @@
    AdwSwitchRow      *blank_screen_switch_row;
    CcNumberRow       *blank_screen_delay_row;
    AdwPreferencesGroup *blank_screen_group;
-@@ -228,6 +231,56 @@
+@@ -228,6 +231,60 @@
    gtk_widget_set_visible (GTK_WIDGET (self->power_saving_group), visible);
  
    ensure_power_saving_title (self);
@@ -282,6 +282,7 @@
 +                        UpDevice     *device)
 +{
 +  g_autofree char *native_path = NULL;
++  g_autofree char *sysfs_path = NULL;
 +  g_autofree char *charge = NULL;
 +  g_autofree char *health_text = NULL;
 +  g_autofree char *capacity_text = NULL;
@@ -304,9 +305,12 @@
 +      adw_action_row_set_subtitle (self->battery_health_row, health_text);
 +    }
 +
-+  if (g_strcmp0 (native_path, "qcom-battmgr-bat") == 0 &&
-+      g_file_get_contents ("/sys/class/power_supply/qcom-battmgr-bat/charge_full_design",
-+                           &charge, NULL, NULL) &&
++  if (native_path != NULL && native_path[0] != '\0' && strchr (native_path, '/') == NULL)
++    sysfs_path = g_build_filename ("/sys/class/power_supply", native_path,
++                                   "charge_full_design", NULL);
++
++  if (sysfs_path != NULL &&
++      g_file_get_contents (sysfs_path, &charge, NULL, NULL) &&
 +      g_ascii_string_to_unsigned (g_strstrip (charge), 10, 1, G_MAXUINT, &design_charge, NULL))
 +    {
 +      /* Translators: battery design charge in milliampere-hours. */
@@ -328,7 +332,7 @@
  }
  
  static void
-@@ -243,6 +296,7 @@
+@@ -243,6 +301,7 @@
  
    gtk_list_box_remove_all (self->battery_listbox);
    gtk_widget_set_visible (GTK_WIDGET (self->battery_section), FALSE);
@@ -336,7 +340,7 @@
  
    gtk_widget_set_visible (GTK_WIDGET (self->battery_charging_section), FALSE);
    gtk_list_box_remove_all (self->device_listbox);
-@@ -332,6 +386,7 @@
+@@ -332,6 +391,7 @@
        else if (kind == UP_DEVICE_KIND_BATTERY && is_power_supply && !on_ups && n_batteries == 1)
          {
            add_battery (self, device, TRUE);
@@ -344,7 +348,7 @@
          }
        else if (kind == UP_DEVICE_KIND_BATTERY && is_power_supply)
          {
-@@ -1302,6 +1357,9 @@
+@@ -1302,6 +1362,9 @@
    gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_listbox);
    gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_percentage_row);
    gtk_widget_class_bind_template_child (widget_class, CcPowerPanel, battery_section);

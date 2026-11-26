@@ -761,7 +761,7 @@ class Sampler:
             d['disp.status'] = rd(con[0] + '/status')
             d['disp.dpms'] = rd(con[0] + '/dpms')
             d['disp.enabled'] = rd(con[0] + '/enabled')
-        d['disp.seamless_vfp'] = rd('/sys/module/msm/parameters/dpu_seamless_vfp')
+        d['disp.vrr_capable'] = None
         st = self.vbl.stats() if self.vbl.enabled.is_set() else None
         if st:
             d['vbl.Hz'] = st['hz']
@@ -1837,7 +1837,7 @@ class Monitor(Gtk.Application):
             kv.set('panel size', '%d × %d mm' % self.s.drm.mm)
             kv.set('connector', '%s, %s, dpms %s' % (d.get('disp.status'), d.get('disp.enabled'),
                                                     d.get('disp.dpms')))
-            kv.set('msm.dpu_seamless_vfp', d.get('disp.seamless_vfp'))
+            kv.set('VRR', 'native DRM' if d.get('disp.vrr_capable') is None else d.get('disp.vrr_capable'))
             if 'measured' not in kv.rows:
                 kv.section('Vblank (DRM_IOCTL_WAIT_VBLANK)')
             if 'vbl.Hz' in d:

@@ -51,8 +51,8 @@ fi
 
 # Verify we are talking to a Pad 2 running Debian arm64 before touching anything
 REMOTE_INFO=$(ssh "$HOST" 'tr "\0" " " < /proc/device-tree/compatible 2>/dev/null; echo; dpkg --print-architecture')
-if ! printf '%s\n' "$REMOTE_INFO" | grep -q 'oneplus,caihong'; then
-  echo "Refusing: remote host does not report oneplus,caihong DT compatible." >&2
+if ! printf '%s\n' "$REMOTE_INFO" | grep -Eq 'oneplus,pad2|oneplus,caihong'; then
+  echo "Refusing: remote host does not report OnePlus Pad 2 DT compatible." >&2
   exit 1
 fi
 
