@@ -19,15 +19,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 VOL=${1:?usage: make-mu-tree.sh VOLUME}
-BUILDER=${BUILDER:-sha256:05c89c3d38fd7dae7a62df9233daa28aa24d16ce9f3b89eac4dce93d9297bfc1}
+BUILDER=${BUILDER:-pad2-uefi-test-builder:20261111}
+if ! docker image inspect "$BUILDER" >/dev/null 2>&1; then
+  docker build -t "$BUILDER" uefi/docker
+fi
 MU_URL=https://github.com/Project-Silicium/Mu-Silicium.git
 MU_COMMIT=3aa95a72d469234755e2bcf2841ec6c0e83863e9
 UEFI_CAIHONG_URL=https://github.com/Axiang-dev/uefi-caihong.git
 UEFI_CAIHONG_COMMIT=ab99def46d0389743cc95ba2645221373768f2a7
 DTB_SHA256=ebea1b5ab79fd8c277d526c88607924408b5b9025010021dae6010c33df364e4
 if docker volume inspect "$VOL" >/dev/null 2>&1; then echo "refusing existing volume $VOL" >&2; exit 1; fi
+if [ ! -d "$PWD/blobs/uefi/QcomPkg" ]; then
+  echo "missing blobs/uefi/QcomPkg (populate blobs/ first)" >&2
+  exit 1
+fi
 docker volume create "$VOL" >/dev/null
-docker run --rm -v "$VOL:/v" -v "$PWD/uefi:/src:ro" "$BUILDER" bash -euo pipefail -c '
+trap 'docker volume rm -f "$VOL" >/dev/null 2>&1 || true' ERR
+docker run --rm -v "$VOL:/v" -v "$PWD/uefi:/src:ro" -v "$PWD/blobs/uefi:/blobs:ro" "$BUILDER" bash -euo pipefail -c '
 git config --global --add safe.directory "*"
 git clone -q '"$MU_URL"' /v/uefi
 cd /v/uefi
@@ -53,7 +61,7 @@ git -C /tmp/uefi-caihong show '"$UEFI_CAIHONG_COMMIT"':Resources/DTBs/caihong.dt
 echo "'"$DTB_SHA256"'  Resources/DTBs/caihong.dtb" | sha256sum -c --quiet
 
 # (local analysis databases next to the binaries are not part of the tree)
-mkdir -p Binaries/caihong && tar -C /src/Binaries-eea --exclude="*.i64" --exclude="*.id[0-2]" --exclude="*.nam" --exclude="*.til" -cf - . | tar -C Binaries/caihong -xf -
+mkdir -p Binaries/caihong && tar -C /blobs --exclude="*.i64" --exclude="*.id[0-2]" --exclude="*.nam" --exclude="*.til" --exclude=".gitkeep" -cf - . | tar -C Binaries/caihong -xf -
 
 python3 -m venv /v/venv
 /v/venv/bin/pip install -q --no-deps -r /src/menu/mu-venv.txt
