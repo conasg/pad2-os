@@ -1,11 +1,11 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Activate the qualified camera runtime before desktop camera discovery.
+"""Activate the OnePlus Pad 2 hardware-ISP + AF camera runtime at boot.
 
-Only additional video-profile names are populated. Native calibration, modules,
-boot partitions and system libraries are never replaced by this helper.
+Loads the in-tree qcom_camera_icp and qcom-camera-icp-bps modules when present
+for the running kernel and publishes /run/caihong-camera/desktop.env for
+PipeWire, WirePlumber, and desktop camera clients.
 """
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,23 +14,10 @@ import tempfile
 
 PREFIX = Path('/opt/caihong-camera')
 RUN = Path('/run/caihong-camera')
-FIRMWARE = Path('/lib/firmware/qcom/sm8650')
-ALLOWED = {
-    'ife-video-1080.bin', 'ife-video-4k.bin',
-    'ipe-video-1080.bin', 'ipe-video-4k.bin',
-    'ife-front-video-1080.bin', 'ipe-front-video-1080.bin',
-    'ipe-anr-front-preview-1080.bin', 'ipe-anr-front-recording-1080.bin',
-    'ipe-anr-preview-1080.bin', 'ipe-anr-preview-4k.bin',
-    'ipe-anr-recording-1080.bin', 'ipe-anr-recording-4k.bin',
-    'ipe-scale-1080-720.bin',
-}
+AF_PROFILE = Path('/etc/caihong-camera/af-profile.json')
 
 
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def atomic_write(path, data):
+def atomic_write(path: Path, data: bytes) -> None:
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.' + path.name,
                                      delete=False) as stream:
         temporary = Path(stream.name)
@@ -44,50 +31,50 @@ def atomic_write(path, data):
         temporary.unlink(missing_ok=True)
 
 
-def main():
-    config = json.loads((PREFIX / 'share/camera-runtime.json').read_text())
-    allowed_releases = set(config.get('kernelReleases') or [config['kernelRelease']])
-    if os.uname().release not in allowed_releases:
-        # /run is fresh at boot. Also clear activation on an explicit legacy run.
-        (RUN / 'desktop.env').unlink(missing_ok=True)
-        print('Camera runtime inactive on this kernel; original desktop defaults retained')
-        return
-    profiles = config['profiles']
-    assert {item['name'] for item in profiles} == ALLOWED
-    # Check the complete set before publishing any profile or desktop override.
-    for item in profiles:
-        source = PREFIX / 'share/firmware' / item['name']
-        assert sha(source) == item['sha256'], source
-        destination = FIRMWARE / item['name']
-        assert not destination.exists() or sha(destination) == item['sha256'], destination
-    for item in profiles:
-        destination = FIRMWARE / item['name']
-        if not destination.exists():
-            atomic_write(destination, (PREFIX / 'share/firmware' / item['name']).read_bytes())
-    directory = os.open(FIRMWARE, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+def module_available(name: str) -> bool:
+    return subprocess.run(
+        ['/usr/sbin/modprobe', '-n', '--quiet', name],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+def main() -> None:
     RUN.mkdir(mode=0o755, exist_ok=True)
-    # The exploratory ISP blacklist remains in place for legacy kernels.
-    # Explicit loading here is restricted to the qualified matching kernel,
-    # after its entire profile set has been validated and made available.
     (RUN / 'desktop.env').unlink(missing_ok=True)
     (RUN / 'activation.json').unlink(missing_ok=True)
+
+    if not (module_available('qcom_camera_icp') and module_available('qcom-camera-icp-bps')):
+        print(f'Hardware ISP modules unavailable for {os.uname().release}; camera runtime inactive')
+        return
+
     for module in ('qcom_camera_icp', 'qcom-camera-icp-bps'):
         subprocess.run(['/usr/sbin/modprobe', module], check=True, timeout=20)
     subprocess.run(['/usr/bin/udevadm', 'settle', '--timeout=20'],
                    check=True, timeout=25)
-    assert any((node / 'name').read_text().strip() == 'qcom-camera-icp-bps'
-               for node in Path('/sys/class/video4linux').glob('video*'))
-    atomic_write(RUN / 'desktop.env', (PREFIX / 'camera.env').read_bytes())
+
+    has_bps = any(
+        (node / 'name').read_text().strip() == 'qcom-camera-icp-bps'
+        for node in Path('/sys/class/video4linux').glob('video*')
+        if (node / 'name').is_file()
+    )
+    if not has_bps:
+        raise RuntimeError('qcom-camera-icp-bps V4L2 converter device did not appear')
+
+    env_lines = [
+        line for line in (PREFIX / 'camera.env').read_text().splitlines()
+        if line.strip() and not line.startswith('LIBCAMERA_CAIHONG_AF_PROFILE=')
+    ]
+    af_active = AF_PROFILE.is_file()
+    if af_active:
+        env_lines.append(f'LIBCAMERA_CAIHONG_AF_PROFILE={AF_PROFILE}')
+
+    atomic_write(RUN / 'desktop.env', ('\n'.join(env_lines) + '\n').encode())
     atomic_write(RUN / 'activation.json', (json.dumps({
-        'kernel': os.uname().release, 'profiles': profiles,
-        'nativeCalibrationUnchanged': True, 'systemLibrariesUnchanged': True,
+        'kernel': os.uname().release,
         'hardwareConverterReady': True,
+        'autofocusProfile': str(AF_PROFILE) if af_active else None,
     }, indent=2) + '\n').encode())
-    print('Qualified camera profiles and standard desktop runtime activated')
+    print(f'OnePlus Pad 2 camera runtime activated for {os.uname().release} (AF={af_active})')
 
 
 if __name__ == '__main__':

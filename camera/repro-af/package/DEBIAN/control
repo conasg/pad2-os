@@ -1,8 +1,0 @@
-Package: caihong-camera-autofocus
-Version: 0.1~20261102.1
-Architecture: arm64
-Maintainer: caihong camera project
-Depends: caihong-camera (>= 0.1~20261031.8)
-Description: Calibrated quiet OnePlus Pad 2 autofocus
- Standard libcamera autofocus with per-unit calibration and verified quiet
- actuator guards. No boot partition installer; qualified camera kernel required.

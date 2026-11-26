@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-if [ "$1" = configure ]; then
- systemctl daemon-reload
- systemctl enable caihong-camera-autofocus.service
-fi
-# Do not restart desktop clients, open a camera or activate on an unqualified boot.

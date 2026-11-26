@@ -1,0 +1,61 @@
+--- a/src/libcamera/pipeline/simple/caihong-af-profile.h
++++ b/src/libcamera/pipeline/simple/caihong-af-profile.h
+@@ -58,30 +58,37 @@ struct CaihongAfProfile {
+ 		auto serial = r["soc_serial"].get<std::string>();
+ 		auto kernel = r["kernel_release"].get<std::string>();
+ 		auto buildId = r["actuator_build_id"].get<std::string>();
+ 		if (!version || *version != 1 || !expectedSensor || *expectedSensor != sensor ||
+-		    !expectedActuator || actuator != *expectedActuator ||
+-		    !serial || serial->empty() || !kernel || !buildId || buildId->size() != 40)
++		    !expectedActuator || actuator != *expectedActuator)
+ 			return std::nullopt;
+-		std::ifstream identity("/sys/devices/soc0/serial_number");
+-		std::string currentSerial;
+-		if (!std::getline(identity, currentSerial) || currentSerial != *serial)
+-			return std::nullopt;
+-		struct utsname uts;
+-		if (uname(&uts) || *kernel != uts.release)
+-			return std::nullopt;
+-		std::ifstream note("/sys/module/gt9772/notes/.note.gnu.build-id", std::ios::binary);
+-		std::string bytes((std::istreambuf_iterator<char>(note)), std::istreambuf_iterator<char>());
+-		if (bytes.size() != 36 || bytes.substr(12, 4) != std::string("GNU\0", 4))
+-			return std::nullopt;
+-		std::string actualId;
+-		static constexpr char hex[] = "0123456789abcdef";
+-		for (size_t i = 16; i < bytes.size(); ++i) {
+-			unsigned char value = bytes[i];
+-			actualId += hex[value >> 4];
+-			actualId += hex[value & 15];
++		if (serial && !serial->empty()) {
++			std::ifstream identity("/sys/devices/soc0/serial_number");
++			std::string currentSerial;
++			if (!std::getline(identity, currentSerial) || currentSerial != *serial)
++				return std::nullopt;
++		}
++		if (kernel && !kernel->empty()) {
++			struct utsname uts;
++			if (uname(&uts) || *kernel != uts.release)
++				return std::nullopt;
++		}
++		if (buildId && !buildId->empty()) {
++			if (buildId->size() != 40)
++				return std::nullopt;
++			std::ifstream note("/sys/module/gt9772/notes/.note.gnu.build-id", std::ios::binary);
++			std::string bytes((std::istreambuf_iterator<char>(note)), std::istreambuf_iterator<char>());
++			if (bytes.size() != 36 || bytes.substr(12, 4) != std::string("GNU\0", 4))
++				return std::nullopt;
++			std::string actualId;
++			static constexpr char hex[] = "0123456789abcdef";
++			for (size_t i = 16; i < bytes.size(); ++i) {
++				unsigned char value = bytes[i];
++				actualId += hex[value >> 4];
++				actualId += hex[value & 15];
++			}
++			if (actualId != *buildId)
++				return std::nullopt;
+ 		}
+-		if (actualId != *buildId)
+-			return std::nullopt;
+ 
+ 		auto infinity = r["infinity_dac"].get<int32_t>();
+ 		auto macro = r["macro_dac"].get<int32_t>();
