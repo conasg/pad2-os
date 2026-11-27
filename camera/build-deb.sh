@@ -9,7 +9,7 @@ set -euo pipefail
 
 OSILVFE_COMMIT=66fe661
 OSILVFE_SHA256=be67a2c5b5f78c42edd1642313af3baabca2ab629cfad615b6740d5cdc35a744
-PKG_VERSION=${PKG_VERSION:-0.3-1}
+PKG_VERSION=${PKG_VERSION:-0.3-2}
 
 if [ "${1:-}" != --inside ]; then
   ROOT=$(cd "$(dirname "$0")/.." && pwd)
