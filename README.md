@@ -19,4 +19,4 @@ companion repository `pad2-linux` (pinned in [`kernel.lock`](kernel.lock)).
 | `packages/` | Distro package overrides (`gstreamer-good` HDR) |
 | `rootfs/` | Debian Trixie rootfs assembly, audio UCM/topology, sleep/tuned/udev/modprobe configs, shutdown hooks |
 | `scripts/` | Host orchestration: `extract/`, `build/`, `install/`, `lib/` |
-| `docs/` | Safety rules, ARB reference, hardware matrix, bootloader & UKI specs |
+| `docs/` | [`SAFETY.md`](docs/SAFETY.md), [`ARB.md`](docs/ARB.md), [`INSTALL.md`](docs/INSTALL.md), [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`HARDWARE.md`](docs/HARDWARE.md), [`TODO.md`](docs/TODO.md), bootloader & UKI specs |

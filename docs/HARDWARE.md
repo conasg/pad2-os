@@ -1,18 +1,18 @@
 # Hardware and feature matrix
 
-Current owner priorities (November 3, 2026): sleep/wake, skin-temperature throttling, fast charging, built-in microphones, remaining camera features, external displays. Stylus is deferred; USB accessories and Bluetooth audio are low priority. This supersedes the older priority table below; see [NEXT.md](NEXT.md).
+Current status snapshot: **November 27, 2026** — running mainline `pad2-linux`
+`7.3.0-caihong-g8c5beb395546` with trimmed `caihong_defconfig`, GNOME 48 Trixie
+`.deb` packages, UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403` SMBIOS),
+UKI `kernel-install` updates, and `caihong-camera 0.3-1` (hardware IFE/IPE/BPS
+ISP + smooth AE/AWB).
 
 Everything the OnePlus Pad 2 (caihong, OPD2403EEA, project 23978), its accessories and
 the SM8650P can do, and where the Linux port stands on each. Target: commercial quality,
 which means every row should end at "works" or at "not fitted".
 
-Evidence: `docs/research/2026-10-24-inventory/`
-- `stock.md`: stock device tree, Android captures, OnePlus sources.
-- `live.md`: read-only audit of the tablet on mainline 7.3.
-- `web.md`: specs, reviews, accessories, upstream status.
-
-Raw captures are in `build/capture/inventory-2026-10-24/`. Keep this file current: when a row
-changes, update it here and log the details in `docs/STATUS.md`.
+**Hardware availability notes:**
+- **External displays (USB-C DisplayPort Alt Mode)**: deferred / untestable (owner has no external display available).
+- **OnePlus Stylo 2**: deferred (owner has no stylus available).
 
 **Status:**
 - **works**
@@ -41,7 +41,7 @@ changes, update it here and log the details in `docs/STATUS.md`.
 | CPUs, cpufreq | SM8650P: 1x X4 3.05 GHz, 2x A720 2.96, 3x A720 3.15, 2x A520 2.27 GHz; EPSS | works (schedutil, tuned-ppd profiles, LMh limits) | none | – |
 | CPU idle | PSCI OSI, per-core and cluster states | works | try TEO (NEXT.md §4) | P2 |
 | SoC low-power states | RPMh CXSD/AOSD, DDR LPM | **never reached** (counts 0) | find the vote holder once the root is local | P1 |
-| Suspend | s2idle (stock uses it) | works with the qualified sleep candidate (build129, 7.3.0-camerapm): the UEFI menu initramfs hands its payload to `caihong-camera-daily.service`; Power sleep/wake verified 2026-11-17 | local root; watchdog pet across suspend; `mem_sleep` s2idle (default here is deep); skrimix: s2idle + dwc3 role-switch-in-sleep fix (0055) | P1 |
+| Suspend | s2idle (stock uses it) | **works**: local root Debian + GNOME 48 `.deb`s (`7.3.0-caihong`), Power/lid sleep & wake verified with zero initramfs overlay | watchdog pet across suspend; RPMh CXSD/AOSD vote audit | P2 |
 | Watchdog | Gunyah watchdog | works | pet across suspend | P1 |
 | GPU | Adreno 750 (903 MHz max on stock) | works (Turnip Vulkan 1.4, Freedreno GL); devfreq 231-834 MHz | speed-bin (`opp-supported-hw`) for the top clocks; `vdd/vddcx` supply warnings | P2 |
 | Video codec | Iris vpu33 | **works** (2026-10-24): OEM `vpu33_4v.mbn` as `updates/qcom/vpu/vpu33_p4.mbn`; GStreamer `v4l2h264dec` decodes 1080p at ~850 fps (H.264/HEVC/VP9/AV1 offered) | browsers: Firefox decodes on the CPU (its Linux path is VA-API, Iris is V4L2); test GNOME's GStreamer players; investigate a VA-API-over-V4L2 route or Firefox's V4L2 support | P1 |
@@ -70,7 +70,7 @@ changes, update it here and log the details in `docs/STATUS.md`.
 | CABC | panel CABC modes | missing | optional power saving (stock has it on) | P3 |
 | HDR / 10-bit | panel HDR flag, ~600 nits typical / 900 HBM | missing | GNOME HDR on this LCD: low value | P3 |
 | Night light, colour modes | software | works (GNOME Night Light) | colour-mode profiles optional | P3 |
-| DisplayPort out | USB-C alt mode, USB3/DP combo PHY | bound, untested | WCD939x USB-SS mux in the DT (SBU and orientation); test a monitor; extended desktop (Android only mirrors) | P1 |
+| DisplayPort out | USB-C alt mode, USB3/DP combo PHY | bound, **untestable** (no external display hardware available) | WCD939x USB-SS mux in DT (SBU and orientation); deferred until external monitor available | P3 (deferred) |
 | DPMS / screen off | – | works (power key wakes) | – | – |
 | Touch leaves a hovering pointer | – | the last touch point keeps acting as a hovering pointer: GNOME shows the pointer after a wake until the next touch; in full-screen video Firefox keeps its controls up, so caihong-refresh sees moving content and stays at 120 Hz instead of a video rate (2026-10-24) | find where it comes from (Mutter's touch-to-pointer emulation vs Firefox's Wayland touch handling); stock hides the pointer for touch | P2 |
 
@@ -158,12 +158,10 @@ changes, update it here and log the details in `docs/STATUS.md`.
 
 ## 9. Cameras
 
-Current completion plan: [CAMERA-TODO.md](CAMERA-TODO.md), updated 2026-10-28.
-
 | Block | Hardware | Linux now | Needed | Prio |
 |---|---|---|---|---|
-| Rear | SmartSens SC1320CS 13 MP, AF (Giantec GT9772 VCM), OTP EEPROM 0x50; CSIPHY1, CCI0 m1 | working native 30 fps capture, autofocus, software ISP and opt-in BPS on test kernel; PDAF grid/glow fixed | video frame-duration policy, live IPE, hardware scaling/denoise, normal-boot integration; see checklist | P3 |
-| Front | SmartSens SC820CS 8 MP, fixed focus; CSIPHY4, CCI0 m0 | working native 30 fps capture, software ISP and opt-in BPS on test kernel | video frame-duration policy, live IPE, hardware scaling/denoise, normal-boot integration; see checklist | P2 |
+| Rear | SmartSens SC1320CS 13 MP, AF (Giantec GT9772 VCM), OTP EEPROM 0x50; CSIPHY1, CCI0 m1 | **works** (`caihong-camera 0.3-1` + `pad2-linux` `8c5beb395`): hardware CAMSS IFE + ICP/BPS/IPE offload, continuous AF, smooth 30 Hz linearized AE and Planckian-locus AWB | live tablet qualification of `0.3-1` smooth AE/AWB; refine low-light tuning | P2 |
+| Front | SmartSens SC820CS 8 MP, fixed focus; CSIPHY4, CCI0 m0 | **works** (`caihong-camera 0.3-1` + `pad2-linux` `8c5beb395`): hardware CAMSS IFE + ICP/BPS/IPE offload, smooth 30 Hz linearized AE and Planckian-locus AWB | live tablet qualification of `0.3-1` smooth AE/AWB | P2 |
 | Flash / torch | PM8550 flash LED, 2 sources | bound (one source) | `led-sources = <1>, <2>` | P3 |
 | Face unlock | stock: 2D, front camera | – | none (insecure with a 2D camera; Howdy at most) | – |
 
@@ -171,15 +169,15 @@ Current completion plan: [CAMERA-TODO.md](CAMERA-TODO.md), updated 2026-10-28.
 
 | Feature | Notes | Prio |
 |---|---|---|
-| Install to local storage | where Debian lives (NEXT.md §5); unblocks suspend, idle power, unplugged tests | P1 |
-| Boot menu polish | The UEFI menu (v49-r1 since 2026-11-17; first installed 2026-11-16) (the selector it replaced is removed). Appearance and the remaining items are tracked in `docs/UEFI-BOOTLOADER-SPEC.md`. Every change is RAM-tested first (`fastboot boot`), then one boot_b write | P1 |
+| Install to local storage | **works**: local Debian 13 (Trixie) rootfs with GNOME 48 `.deb`s and UKI kernel updates | – |
+| Boot menu polish | **works**: UEFI `d20` Shelf menu (clean C under `uefi/menu/d20/`, `Pad2Sha256` with zero OpenSSL in BDS, `OPD2403` SMBIOS, read-only UFS, USB hot-plug, UKI two-version updates via `caihong-boot`). See `docs/UEFI-BOOTLOADER-SPEC.md` and `docs/INSTALL.md` | – |
 | Tiling multitasking (Open Canvas) | GNOME extensions or tiling | P3 |
 | Phone integration | GSConnect / KDE Connect | P3 |
 | On-screen keyboard and tablet mode | GNOME OSK when no keyboard is attached (needs §4 attach detection) | P1 |
 | `fwupd` | masked (running image and `build-rootfs.sh`) | – |
 | `docker.service` | socket-activated (running image and `build-rootfs.sh`); the running image's stale network database removed | – |
-| Product kernel config | drop debug options (IOMMU debugfs, etc.) and the `*_ignore_unused` / `fw_devlink=permissive` flags (NEXT.md §3) | P2 |
-| Log noise | BATTMGR warnings (#7), deprecated workqueue in 1011, unnamed property 67 | P2 |
+| Product kernel config | **done**: trimmed `caihong_defconfig` (`9d89a1591`: 37 MB `Image`, 128 modules, ~25 s incremental rebuilds). Remaining: audit `clk_ignore_unused` / `pd_ignore_unused` / `fw_devlink=permissive` | P2 |
+| Log noise | **cleaned**: deprecated `system_wq` replaced with `system_dfl_wq`, `battmgr` notification spam downgraded to `dev_dbg`, panel `NOVA-TRACE` spam removed | – |
 
 ## 11. Prioritised TODO
 

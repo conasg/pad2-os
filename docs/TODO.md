@@ -9,7 +9,7 @@ and dead code, and refactor until it would survive real upstream code review.
 
 ---
 
-## Phase 1 — Production Build & Packaging Pipeline (in progress)
+## Phase 1 — Production Build & Packaging Pipeline (complete)
 
 - [x] Create clean `pad2-linux` kernel repo branched off upstream `v7.3`, fold in
       `qcom_camera_icp` + `qcom-camera-icp-bps` and `caihong_skin_control`, include
@@ -30,15 +30,15 @@ and dead code, and refactor until it would survive real upstream code review.
         `PILProxyDxe`, `VcsDxe`, `XhciPciEmulationDxe`) + integrated `UFSDxe` +
         60-file ADSP bundle from `blobs/` inside Docker (`clang-18` + `ld.lld-18`),
         removing the temporary Docker volume in `finally:`.
-      - Follow-up polish (Phase 2): fold `patch-*.py` string-mutations into clean
-        C in `caihongPkg/`, integrate `Pad2Sha256.h`, and change SMBIOS `OPD2404` → `OPD2403`.
+      - Folded the 6 `patch-*.py` string-mutation scripts into clean C modules in
+        `uefi/menu/d20/`, integrated `Pad2Sha256.h` (eliminating `OpensslPkg`/
+        `BaseCryptLib` from `BdsDxe`), and fixed SMBIOS `OPD2404` → `OPD2403`.
 - [x] **Unify `camera/` & `rootfs/`**:
       - Moved the 21 deduplicated ISP/ANR binary profiles out of `camera/repro-base`
         into `blobs/camera/` (removed 10 MB of duplicates and dropped `camera/` from 38 MB to 4.8 MB).
-      - Consolidated into one unified `caihong-camera_0.2-1_arm64.deb` (`camera/build-deb.sh`)
-        with hardware IFE/IPE/BPS ISP + continuous AF, optional unit guards in
-        `caihong-af-profile.h`, `/etc/caihong-camera/af-profile.json` conffile,
-        and `modprobe -n` runtime detection (works on any `pad2-linux` release).
+      - Consolidated into one unified `caihong-camera` Debian package (`camera/build-deb.sh`,
+        now `0.3-1`) with hardware IFE/IPE/BPS ISP, continuous AF, smooth linearized AE/AWB,
+        `/etc/caihong-camera/af-profile.json` conffile, and `modprobe -n` runtime detection.
       - Updated `rootfs/build-rootfs.sh` + `scripts/build/build-rootfs.sh` for the
         flattened `pad2-os` layout, clean `.deb` packages, and `modprobe.d/caihong-skin.conf`
         (retired `caihong-refresh`, `caihong-lid`, `caihong-wifi-fw`, `sleep-candidate`,
@@ -48,11 +48,13 @@ and dead code, and refactor until it would survive real upstream code review.
         into portable `scripts/extract/extract-blobs.sh` (zero hardcoded Mac paths)
         and made `backup_partitions.sh` / `collect_inventory.sh` macOS+Linux portable.
       - Added `scripts/build/build-all.sh` and safety-checked `scripts/install/install-packages.sh`.
-- [ ] **UKI / `kernel-install` updates without flashing**:
-      - Implement the `UEFI-KERNEL-UPDATES.md` UKI flow with two-version retention
-        on the ESP so kernel updates require zero manual file juggling.
-- [ ] **Clean `docs/`**:
-      - Consolidate `HARDWARE.md` and write clean `INSTALL.md` + `ARCHITECTURE.md`.
+- [x] **UKI / `kernel-install` updates without flashing** (`dfed2ea`):
+      - Implemented `Pad2BootRemove.h`, `boot-store-tool --remove`, `scripts/build/build-uki.sh`,
+        `cli/caihong-boot/caihong-uki.py` (+ host unit tests), and `90-caihong-uki.install`
+        for atomic two-version UKI retention on the ESP.
+- [x] **Clean `docs/`**:
+      - Wrote concise `docs/INSTALL.md` and `docs/ARCHITECTURE.md`, and refreshed
+        `docs/HARDWARE.md` and `docs/TODO.md`.
 
 ---
 
@@ -103,19 +105,28 @@ objection until clean:
       - Fixed `nvmem_cell_read()` length check, moved wake-IRQ teardown to `devm`,
         validated SMEM minidump TOC size + added `wmb()`, and cleared all checkpatch
         items in `sound/soc/qcom/caihong.c`.
-- [ ] **Camera Stack (`camss/`, `camera-icp/`, `sc1320cs.c`, `sc820cs.c`, `gt9772.c`)**:
-      - Cleaned `sc820cs.c` video-mode coding style (`1e25b9210`, 0 errors).
-      - Remaining (dedicated ISP pass after clean boot qualification): audit
-        `qcom_camera_icp_main.c`, `qcom-camera-icp-bps.c`, and `camss-caihong-*.inc`.
-- [ ] **Kernel Config (`caihong_defconfig`)**:
-      - Trim unused server/ACPI/CAN/L2TP/IPVS/UDF/NVDIMM/etc. bloat once our first
-        clean boot passes, drop debug `CONFIG_PANIC_ON_OOPS` leftovers where appropriate,
-        and keep builds fast (~1 min).
+- [x] **Camera Stack (`camss/`, `camera-icp/`, `sc1320cs.c`, `sc820cs.c`, `gt9772.c`, `camera/`)** (`e6f33d3ed`, `8c5beb395`, `61d4141`):
+      - Hardened ICP HFI `send_sync()` against late-ACK races, raised memory ICC BW
+        to 400/1000 MB/s, fixed `icp_video_prepare()` partial-failure handle-0 destroy,
+        deleted 280-line `ipe_probe`/`ipe_output` sysfs backdoor + 5 debug `module_param`s,
+        and folded `icp-post-scale.h` cleanly into `qcom_camera_icp_main.c`.
+      - Fixed `qcom-camera-icp-bps.c` recovery races against `aborting`/`sleeping`,
+        unified `try_fmt()`/`s_fmt()`, replaced deprecated `system_wq` with `system_dfl_wq`
+        in `camss-caihong-engine.inc`, deleted dead `camss-caihong-pix.inc`, and cleared
+        `checkpatch --strict` (0 errors, 0 warnings across ICP & BPS).
+      - Added smooth 30 Hz linearized Smith-predictor AE and Planckian-locus AWB
+        (enabled for both BPS stills & IFE video) in `caihong-camera_0.3-1_arm64.deb`
+        to eliminate stepped exposure, drift, and colour pumping.
+- [x] **Kernel Config (`caihong_defconfig`)** (`9d89a1591`):
+      - Trimmed unused server/ACPI/CAN/L2TP/IPVS/UDF/NVDIMM/debug bloat: `Image`
+        74 MB → 37 MB, `vmlinux` 657 MB → 52 MB, modules 390 → 128, incremental
+        rebuilds ~25 s.
 
 ### `pad2-os` (Userspace & Firmware)
-- [ ] **UEFI (`uefi/menu/`)**:
-      - Replace string-patching Python layers with clean EDK2/Mu C modules; clear
-        separation between platform drivers, menu UI, storage store, and USB hot-plug.
+- [x] **UEFI (`uefi/menu/d20/`, `uefi/build-d20.py`)** (`b20bc19`):
+      - Replaced the 6-script `patch-*.py` string-mutation chain with clean canonical
+        C modules under `uefi/menu/d20/`, integrated `Pad2Sha256.h` (eliminating
+        `OpensslPkg`/`BaseCryptLib` from `BdsDxe`), and fixed SMBIOS `OPD2404` → `OPD2403`.
 - [x] **GNOME patches (`gnome/`)**:
       - Generalized `gnome/settings` battery capacity lookup to read `charge_full_design`
         from the device's own `native-path` under `/sys/class/power_supply/` (validated
@@ -131,15 +142,19 @@ objection until clean:
 
 ## Phase 3 — Remaining Hardware & Daily-Use Features
 
+- [ ] **Live tablet qualification of Phase 2 builds**:
+      - RAM-boot (`fastboot boot`) updated `pad2-uefi-d20-avb.img` (`OPD2403`, `Pad2Sha256`),
+        install `7.3.0-caihong-g8c5beb395546` UKI via `caihong-boot uki-install`, and
+        verify `caihong-camera_0.3-1_arm64.deb` smooth AE/AWB on rear/front cameras.
 - [ ] **Dock touchpad typing stall**: investigate & fix `disable-while-typing` /
       0.5 s pointer stall on the pogo keyboard dock.
 - [ ] **Built-in microphones (WCD939x + SoundWire)** — DT, topology, UCM2, PipeWire
       capture (also unlocks USB-C analog headset / MBHC).
-- [ ] **External displays (USB-C DisplayPort Alt Mode)** — WCD939x USB-SS / SBU mux
-      in DT + extended desktop testing.
 - [ ] **Fast charging (PPS via SC8547A/SC8547) + battery care** — `charge_control_end_threshold`
       in GNOME + skin-thermal charge-current steps.
 - [ ] **Polish**: touch palm rejection (`MT_TOOL_PALM`), rotation-aware speaker L/R
       swap, detached BT keyboard + folded `SW_TABLET_MODE`, userspace RTC offset
       persistence, GNOME Shell "Restart into OxygenOS" power-menu action.
-- [ ] **Deferred**: OnePlus Stylo 2 input/charging/BLE (waiting for pen hardware).
+- [ ] **Deferred (no hardware available)**:
+      - External displays (USB-C DisplayPort Alt Mode / WCD939x USB-SS & SBU mux) — no external screen available to test.
+      - OnePlus Stylo 2 input/charging/BLE — no pen hardware available to test.

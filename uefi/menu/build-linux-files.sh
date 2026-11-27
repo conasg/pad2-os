@@ -46,11 +46,19 @@ fi
 dtc -q -I dtb -O dtb -p 262144 -o "$OUT/files/pad2.dtb" "$T/debug.dtb"
 
 # Initramfs (full kernel modules + boot-time ADSP/CDSP/GPU/touch/audio firmware)
-KV=$(ls "$KDIR/modroot/lib/modules")
-[ "$(echo "$KV" | wc -l)" -eq 1 ] || { echo "expected one module tree in $KDIR/modroot" >&2; exit 1; }
+if [ -d "$KDIR/modroot/lib/modules" ]; then
+  MODROOT=$KDIR/modroot
+elif [ -d "$KDIR/modules/lib/modules" ]; then
+  MODROOT=$KDIR/modules
+else
+  echo "missing module tree under $KDIR/{modroot,modules}/lib/modules" >&2
+  exit 1
+fi
+KV=$(ls "$MODROOT/lib/modules")
+[ "$(echo "$KV" | wc -l)" -eq 1 ] || { echo "expected one module tree in $MODROOT" >&2; exit 1; }
 docker run --rm --platform linux/arm64 \
   -v "$ROOT:/src:ro" \
-  -v "$(cd "$KDIR/modroot" && pwd):/modroot:ro" \
+  -v "$(cd "$MODROOT" && pwd):/modroot:ro" \
   -v "$(cd "$FW" && pwd):/fw:ro" \
   -v "$T:/o" \
   -e "MODTREE=/modroot/lib/modules/$KV" \

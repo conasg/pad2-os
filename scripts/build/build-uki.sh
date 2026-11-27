@@ -56,6 +56,8 @@ if [ -n "${KERNEL_RELEASE:-}" ]; then
   RELEASE=$KERNEL_RELEASE
 elif [ -f "$KDIR/kernelrelease" ]; then
   RELEASE=$(tr -d '\n' < "$KDIR/kernelrelease")
+elif [ -f "$KDIR/kernel.release" ]; then
+  RELEASE=$(tr -d '\n' < "$KDIR/kernel.release")
 else
   RELEASE=$(python3 -I - "$FILES/Image.efi" <<'PY'
 import re, sys
