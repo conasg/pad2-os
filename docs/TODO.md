@@ -156,8 +156,14 @@ objection until clean:
       that the ~0.5 s post-typing pause is built into the Smart Keyboard MCU firmware (`KA026_A_1.5.7`)
       as hardware palm rejection; added `/etc/libinput/local-overrides.quirks` (`AttrKeyboardIntegration=external`)
       so libinput does not stack a second 500 ms DWT lockout on top of it.
-- [ ] **Built-in microphones (WCD939x + SoundWire)** — DT, topology, UCM2, PipeWire
-      capture (also unlocks USB-C analog headset / MBHC).
+- [x] **Built-in microphones (WCD939x + SoundWire)** (2026-11-27):
+      - Kernel (`05bfd2617`, `94c6e5497`, `aa2fdb80c`): LPASS/SoundWire/pinctrl
+        system-sleep PM ops, `TX_CODEC_DMA_TX_3` capture DAI link (`<&wcd939x 1>`,
+        `<&swr2 1>`, `<&lpass_txmacro 0>`), and WCD939x DT (`AMIC1`/`AMIC3`).
+      - AudioReach topology (`MultiMedia2 Capture` + `TX_CODEC_DMA_TX_3`) + UCM2
+        (`Internal Microphones`, 48 kHz stereo); live-verified over PipeWire with
+        simultaneous speaker playback, clean `0/0` idle LPASS clock counts, and
+        post-`s2idle` capture recovery.
 - [ ] **Fast charging (PPS via SC8547A/SC8547) + battery care** — `charge_control_end_threshold`
       in GNOME + skin-thermal charge-current steps.
 - [ ] **Polish**: touch palm rejection (`MT_TOOL_PALM`), rotation-aware speaker L/R

@@ -1,10 +1,10 @@
 # Hardware and feature matrix
 
 Current status snapshot: **November 27, 2026** — running mainline `pad2-linux`
-`7.3.0-caihong-g8c5beb395546` with trimmed `caihong_defconfig`, GNOME 48 Trixie
+`7.3.0-caihong` (`aa2fdb80c`) with trimmed `caihong_defconfig`, GNOME 48 Trixie
 `.deb` packages, UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403` SMBIOS),
-UKI `kernel-install` updates, and `caihong-camera 0.3-1` (hardware IFE/IPE/BPS
-ISP + smooth AE/AWB).
+UKI `kernel-install` updates, WCD939x stereo built-in microphones over SoundWire,
+and `caihong-camera 0.4-1` (app-agnostic hardware IFE/IPE/BPS ISP + smooth AE/AWB).
 
 Everything the OnePlus Pad 2 (caihong, OPD2403EEA, project 23978), its accessories and
 the SM8650P can do, and where the Linux port stands on each. Target: commercial quality,
@@ -119,7 +119,7 @@ which means every row should end at "works" or at "not fitted".
 | Speakers | 6x Awinic AW88261 on TDM (2 woofers + 4 full-range), no DSP in the amps | **works** (2026-10-24): skrimix's stack (1012-1020), this unit's calibration; owner: both sides clean, volume control fine, sensible maximum; music in Firefox fine | rotation-aware channel swap with the sensors (§5) | – |
 | Speaker protection | stock: ADSP speaker protection with VI feedback | integrated, untested: the stock ADSP protection graph with factory RE for amps 0-3 (none exists for 5/6: ipeak and gain floor only); -30 dB default sink volume, no hard cap | test | P1 |
 | Rotation-aware channels | stock swaps channels at 180/270° | missing | with the sensors (§5) | P2 |
-| Microphones | **2 analog mics** on the WCD939x codec (AMIC1/AMIC3); no DMICs | missing (no codec node; SoundWire off) | WCD939x codec + SoundWire DT, topology, UCM; not in skrimix either | P1 |
+| Microphones | **2 analog mics** on the WCD939x codec (AMIC1/AMIC3); no DMICs | **works** (2026-11-27): WCD939x on `swr1`/`swr2` (`<&swr2 1>`), `TX_CODEC_DMA_TX_3` AudioReach topology, UCM2 (`Internal Microphones`, 48 kHz stereo over PipeWire), simultaneous speaker playback, `0/0` idle LPASS clocks, and `s2idle` resume verified | optional PipeWire echo-cancel / WebRTC profile for calls | – |
 | Noise suppression / echo cancel | stock: ADSP Fluence | – | PipeWire echo-cancel / WebRTC for calls | P2 |
 | USB-C headset (analog) | WCD939x USB-SS switch (i2c 0x0e) + MBHC; no 3.5 mm jack | missing | USB-SS mux in the DT (same node as for DP) + codec headphone path | P2 |
 | USB audio | – | should work (snd-usb-audio) | test | P2 |
