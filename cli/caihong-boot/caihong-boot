@@ -7,18 +7,25 @@
 #   caihong-boot default android|linux
 #   caihong-boot restart android|bootloader   one-time: PMIC restart reason, nothing stored
 #   caihong-boot linux-files DIR   publish uefi/menu/build-linux-files.sh output to the ESP
+#   caihong-boot uki-list          list saved UEFI boot entries and UKI files
+#   caihong-boot uki-install UKI [--label L] [--release R] [--keep N] [--set-default] [--skip-module-check]
+#   caihong-boot uki-remove NUM [--force]
 #
-# Two commands write the ESP (docs/SAFETY.md, "Debian writes to the ESP"):
+# Commands that write the ESP (docs/SAFETY.md, "Debian writes to the ESP"):
 #  - default: boot-store-tool --default, which changes nothing but the BootOrder record and
 #    commits a new generation into the older of the two slots;
 #  - linux-files: the five EFI/PAD2/LINUX files, checked against their LINUX.BIN first; the
-#    previous set is kept as *.prev and the manifest is replaced last.
+#    previous set is kept as *.prev and the manifest is replaced last;
+#  - uki-install / uki-remove: verified ARM64 UKIs under EFI/Linux/ with two-version
+#    retention and atomic boot-store-tool --append / --remove commits.
 # The ESP is otherwise read-only at both block and mount level (udev 70-caihong-ufs.rules,
 # the /boot automount); esp_open lifts that for the one partition, for the one operation,
 # and esp_close restores it on every exit path. A volume fsck.fat -n does not call clean
 # is refused.
 set -eu
 TOOL=/usr/local/sbin/boot-store-tool
+UKI_HELPER=/usr/local/lib/caihong-boot/caihong-uki.py
+[ -f "$UKI_HELPER" ] || UKI_HELPER="$(dirname "$0")/caihong-uki.py"
 ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 LOCK=/run/lock/caihong-esp.lock
 log() { echo "caihong-boot: $*" >&2; }
@@ -120,10 +127,91 @@ publish_linux_files() {
     log "published $src to EFI/PAD2/LINUX; previous set kept as *.prev"
 }
 
+esp_partition_meta() {
+    # Read PARTN, START (in disk logical blocks), SIZE (in disk logical blocks), PARTUUID
+    dev="$1"
+    base=$(basename "$dev")
+    partn=$(cat "/sys/class/block/$base/partition")
+    bs=$(cat "/sys/class/block/sda/queue/logical_block_size")
+    start512=$(cat "/sys/class/block/$base/start")
+    size512=$(cat "/sys/class/block/$base/size")
+    factor=$((bs / 512))
+    start=$((start512 / factor))
+    size=$((size512 / factor))
+    guid=$(lsblk -nro PARTUUID "$dev")
+    [ -n "$partn" ] && [ -n "$guid" ] && [ "$size" -gt 0 ] || die "cannot resolve ESP partition metadata for $dev"
+    printf '%s %s %s %s\n' "$partn" "$start" "$size" "$guid"
+}
+
+uki_list() {
+    "$TOOL" --list /boot/EFI/PAD2/BOOT0.BIN /boot/EFI/PAD2/BOOT1.BIN
+}
+
+uki_install() {
+    [ $# -ge 1 ] || die "usage: caihong-boot uki-install UKI_FILE [--label L] [--release R] [--keep N] [--set-default] [--skip-module-check]"
+    uki="$1"; shift
+    [ -f "$uki" ] || die "UKI not found: $uki"
+    [ -f "$UKI_HELPER" ] || die "missing UKI helper: $UKI_HELPER"
+    release="" label="" keep="2" set_default="" skip_mod=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --release) release="$2"; shift 2 ;;
+            --label) label="$2"; shift 2 ;;
+            --keep) keep="$2"; shift 2 ;;
+            --set-default) set_default="--set-default"; shift ;;
+            --skip-module-check) skip_mod="--skip-module-check"; shift ;;
+            *) die "unknown uki-install option: $1" ;;
+        esac
+    done
+    # Verify UKI structure and module coherence offline BEFORE opening the ESP.
+    python3 -I "$UKI_HELPER" verify --image "$uki" \
+        ${release:+--release "$release"} $skip_mod >/dev/null
+    esp_open
+    set -- $(esp_partition_meta "$DEV")
+    partn="$1" pstart="$2" psize="$3" pguid="$4"
+    out=$(python3 -I "$UKI_HELPER" install \
+        --image "$uki" \
+        --esp-mount "$MNT" \
+        --tool "$TOOL" \
+        --part-number "$partn" \
+        --part-start "$pstart" \
+        --part-size "$psize" \
+        --part-guid "$pguid" \
+        --keep "$keep" \
+        --running-release "$(uname -r)" \
+        ${release:+--release "$release"} \
+        ${label:+--label "$label"} \
+        $set_default)
+    esp_close
+    status
+    printf '%s\n' "$out"
+}
+
+uki_remove() {
+    [ $# -ge 1 ] || die "usage: caihong-boot uki-remove NUMBER [--force]"
+    num="$1"; shift
+    force=""
+    [ "${1:-}" = "--force" ] && force="--force"
+    [ -f "$UKI_HELPER" ] || die "missing UKI helper: $UKI_HELPER"
+    esp_open
+    out=$(python3 -I "$UKI_HELPER" remove \
+        --number "$num" \
+        --esp-mount "$MNT" \
+        --tool "$TOOL" \
+        --running-release "$(uname -r)" \
+        $force)
+    esp_close
+    status
+    printf '%s\n' "$out"
+}
+
 case "${1:-}" in
     status) status ;;
     default) set_default "${2:-}" ;;
     linux-files) publish_linux_files "${2:-}" ;;
+    uki-list) uki_list ;;
+    uki-install) shift; uki_install "$@" ;;
+    uki-remove) shift; uki_remove "$@" ;;
     restart)
         # One-time, nothing stored: the PMIC restart reason (SDAM1 byte 0x48 = PMK8550 0x7148,
         # stored shifted left by one, as Android's reboot-mode writes it), then a reboot.
@@ -142,5 +230,5 @@ case "${1:-}" in
         printf "$reason" | dd of=$n bs=1 seek=$((0x48)) conv=notrunc status=none
         [ "$(dd if=$n bs=1 skip=$((0x48)) count=1 status=none | od -An -tx1 | tr -d ' ')" = $value ] || die "restart reason not set"
         exec systemctl reboot ;;
-    *) die "usage: caihong-boot status | default android|linux | restart android|bootloader | linux-files DIR" ;;
+    *) die "usage: caihong-boot status | default android|linux | restart android|bootloader | linux-files DIR | uki-list | uki-install UKI [...] | uki-remove NUM" ;;
 esac

@@ -1,0 +1,124 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# systemd kernel-install plugin for OnePlus Pad 2 (caihong).
+#
+# Builds a verified ARM64 Unified Kernel Image (.linux, .initrd, .dtb,
+# .cmdline, .osrel, .uname) and publishes it to the read-only ESP through
+# caihong-boot uki-install with two-version retention (preserving Android as
+# default and keeping the previous Linux kernel for rollback).
+#
+# Set PAD2_UKI_NO_PUBLISH=1 to build and verify the UKI into ENTRY_DIR without
+# writing the ESP (for offline rootfs builds or staging tests).
+set -eu
+
+COMMAND="${1:-}"
+KERNEL_VERSION="${2:-}"
+ENTRY_DIR_ABS="${3:-}"
+KERNEL_IMAGE="${4:-}"
+
+STUB="${PAD2_UKI_STUB:-/usr/lib/systemd/boot/efi/linuxaa64.efi.stub}"
+UKIFY="${PAD2_UKIFY:-$(command -v ukify 2>/dev/null || echo /usr/lib/systemd/ukify)}"
+CAIHONG_BOOT="${PAD2_CAIHONG_BOOT:-/usr/local/sbin/caihong-boot}"
+KEEP="${PAD2_UKI_KEEP:-2}"
+
+log() { echo "90-caihong-uki: $*" >&2; }
+
+find_dtb() {
+    for candidate in \
+        "/usr/lib/linux-image-${KERNEL_VERSION}/qcom/sm8650-oneplus-caihong.dtb" \
+        "/boot/dtbs/${KERNEL_VERSION}/qcom/sm8650-oneplus-caihong.dtb" \
+        "/boot/EFI/PAD2/LINUX/pad2.dtb" \
+        "/usr/local/share/caihong/pad2.dtb"
+    do
+        if [ -f "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_initrd() {
+    for candidate in \
+        "${KERNEL_INSTALL_STAGING_AREA:-}/initrd" \
+        "/boot/initrd.img-${KERNEL_VERSION}" \
+        "/boot/EFI/PAD2/LINUX/initrd.gz"
+    do
+        if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+case "$COMMAND" in
+    add)
+        [ -n "$KERNEL_VERSION" ] && [ -f "$KERNEL_IMAGE" ] || {
+            log "missing kernel version or image"
+            exit 1
+        }
+        [ -x "$UKIFY" ] || { log "ukify not installed ($UKIFY)"; exit 1; }
+        [ -f "$STUB" ] || { log "ARM64 systemd-stub not found ($STUB)"; exit 1; }
+        [ -f "/usr/lib/modules/${KERNEL_VERSION}/modules.dep" ] || {
+            log "modules.dep missing for ${KERNEL_VERSION}; refusing incoherent UKI"
+            exit 1
+        }
+
+        DTB=$(find_dtb) || { log "pad2.dtb not found for ${KERNEL_VERSION}"; exit 1; }
+        INITRD=$(find_initrd) || { log "initrd not found for ${KERNEL_VERSION}"; exit 1; }
+
+        WORK=$(mktemp -d /tmp/caihong-uki.XXXXXX)
+        trap 'rm -rf "$WORK"' EXIT
+
+        # Command line: prefer /etc/kernel/cmdline, else decode existing ESP cmdline.utf16.
+        if [ -f /etc/kernel/cmdline ]; then
+            tr -d '\n' < /etc/kernel/cmdline > "$WORK/cmdline"
+        elif [ -f /boot/EFI/PAD2/LINUX/cmdline.utf16 ]; then
+            python3 -I -c '
+import sys
+from pathlib import Path
+s = Path(sys.argv[1]).read_bytes().decode("utf-16-le").rstrip("\0")
+Path(sys.argv[2]).write_text(s)
+' /boot/EFI/PAD2/LINUX/cmdline.utf16 "$WORK/cmdline"
+        else
+            log "no /etc/kernel/cmdline or /boot/EFI/PAD2/LINUX/cmdline.utf16 found"
+            exit 1
+        fi
+
+        UKI_OUT="$WORK/pad2-debian-${KERNEL_VERSION}.efi"
+        "$UKIFY" --config=/dev/null build \
+            --efi-arch=aa64 \
+            --stub="$STUB" \
+            --linux="$KERNEL_IMAGE" \
+            --initrd="$INITRD" \
+            --devicetree="$DTB" \
+            --cmdline="@$WORK/cmdline" \
+            --os-release="@/etc/os-release" \
+            --uname="$KERNEL_VERSION" \
+            --output="$UKI_OUT"
+
+        if [ "${PAD2_UKI_NO_PUBLISH:-0}" = 1 ]; then
+            mkdir -p "$ENTRY_DIR_ABS"
+            cp "$UKI_OUT" "$ENTRY_DIR_ABS/pad2-debian-${KERNEL_VERSION}.efi"
+            log "built UKI in $ENTRY_DIR_ABS (PAD2_UKI_NO_PUBLISH=1; ESP untouched)"
+            exit 0
+        fi
+
+        [ -x "$CAIHONG_BOOT" ] || { log "missing $CAIHONG_BOOT"; exit 1; }
+        "$CAIHONG_BOOT" uki-install "$UKI_OUT" \
+            --release "$KERNEL_VERSION" \
+            --label "Debian ${KERNEL_VERSION}" \
+            --keep "$KEEP"
+        exit 0
+        ;;
+    remove)
+        # Retention is handled safely on install so a removed package never leaves
+        # zero bootable Linux entries or deletes the currently running kernel.
+        log "remove ${KERNEL_VERSION}: managed by caihong-boot uki-install retention"
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

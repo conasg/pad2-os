@@ -23,7 +23,7 @@ apt-get update -qq && apt-get install -y -qq mmdebstrap e2fsprogs gcc libc6-dev 
 R=/tmp/rootfs
 rm -rf "$R"
 
-PKGS=systemd-sysv,systemd-resolved,libnss-resolve,rsync,systemd-timesyncd,udev,dbus,kmod,iproute2,iputils-ping,iw,wpasupplicant,wireless-regdb,openssh-server,sudo,less,nano,ca-certificates,pciutils,usbutils,evtest,i2c-tools,procps,psmisc,file,curl,zstd,alsa-utils,alsa-ucm-conf,bluez,iperf3,ethtool,python3
+PKGS=systemd-sysv,systemd-resolved,libnss-resolve,rsync,systemd-timesyncd,udev,dbus,kmod,iproute2,iputils-ping,iw,wpasupplicant,wireless-regdb,openssh-server,sudo,less,nano,ca-certificates,pciutils,usbutils,evtest,i2c-tools,procps,psmisc,file,curl,zstd,alsa-utils,alsa-ucm-conf,bluez,iperf3,ethtool,python3,dosfstools,systemd-ukify,systemd-boot-efi
 EXTRA=
 [ "$GNOME" = 1 ] && EXTRA="$EXTRA gnome-core gdm3 dconf-cli tuned-ppd python3-gi python3-gi-cairo"
 [ "$DEV" = 1 ] && EXTRA="$EXTRA docker.io bpftrace trace-cmd apparmor v4l-utils gstreamer1.0-tools"
@@ -223,8 +223,13 @@ printf 'tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0\n' > "$R/etc/fstab"
 mkdir -p "$R/etc/systemd/system.conf.d"
 printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$R/etc/systemd/system.conf.d/10-caihong.conf"
 
-# UEFI boot-entry store tool
+# UEFI boot-entry store tool, UKI update helpers, and kernel-install plugin
 gcc -static -O2 -Wall -Wextra -Werror -o "$R/usr/local/sbin/boot-store-tool" "$SRC/uefi/menu/storage/boot-store-tool.c"
+install -D -m 755 "$SRC/cli/caihong-boot/caihong-uki.py" "$R/usr/local/lib/caihong-boot/caihong-uki.py"
+install -D -m 644 "$SRC/uefi/menu/storage/verify-uki.py" "$R/usr/local/lib/caihong-boot/verify-uki.py"
+install -D -m 644 "$SRC/uefi/menu/storage/managed-entries.py" "$R/usr/local/lib/caihong-boot/managed-entries.py"
+install -D -m 755 "$SRC/rootfs/etc/kernel/install.d/90-caihong-uki.install" "$R/etc/kernel/install.d/90-caihong-uki.install"
+install -D -m 644 "$SRC/uefi/menu/linux-cmdline.txt" "$R/etc/kernel/cmdline"
 
 # Never allow fwupd to touch firmware partitions (SAFETY.md)
 chroot "$R" systemctl mask fwupd.service fwupd-refresh.service fwupd-refresh.timer >/dev/null 2>&1
