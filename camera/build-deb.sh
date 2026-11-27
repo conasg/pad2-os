@@ -9,7 +9,7 @@ set -euo pipefail
 
 OSILVFE_COMMIT=66fe661
 OSILVFE_SHA256=be67a2c5b5f78c42edd1642313af3baabca2ab629cfad615b6740d5cdc35a744
-PKG_VERSION=${PKG_VERSION:-0.3-3}
+PKG_VERSION=${PKG_VERSION:-0.4-1}
 
 if [ "${1:-}" != --inside ]; then
   ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -78,17 +78,15 @@ ninja -C "$WORK/build" -j"${JOBS:-4}"
 STAGE=$WORK/pkg
 DESTDIR="$STAGE" meson install -C "$WORK/build" --no-rebuild
 
-# Camera application (single source of truth: apps/caihong-camera/)
-install -d -m 755 "$STAGE/opt/caihong-camera/app" "$STAGE/opt/caihong-camera/bin" \
+# Core hardware-ISP + AF + PipeWire runtime package (desktop/app-agnostic:
+# works out of the box with GNOME Snapshot, Firefox/Chromium WebRTC, OBS, etc.)
+install -d -m 755 "$STAGE/opt/caihong-camera/bin" \
   "$STAGE/opt/caihong-camera/libexec" "$STAGE/opt/caihong-camera/share/caihong-anr" \
   "$STAGE/usr/lib/firmware/qcom/sm8650" "$STAGE/etc/caihong-camera" \
   "$STAGE/usr/lib/systemd/system" \
   "$STAGE/usr/lib/systemd/user/pipewire.service.d" \
-  "$STAGE/usr/lib/systemd/user/wireplumber.service.d" \
-  "$STAGE/usr/share/applications" "$STAGE/DEBIAN"
+  "$STAGE/usr/lib/systemd/user/wireplumber.service.d" "$STAGE/DEBIAN"
 
-install -m 644 /repo/apps/caihong-camera/*.py "$STAGE/opt/caihong-camera/app/"
-install -m 755 /repo/camera/runtime/caihong-camera "$STAGE/opt/caihong-camera/bin/caihong-camera"
 install -m 755 /repo/camera/runtime/caihong-camera-run "$STAGE/opt/caihong-camera/bin/caihong-camera-run"
 install -m 755 /repo/camera/runtime/configure_runtime.py "$STAGE/opt/caihong-camera/libexec/configure_runtime.py"
 install -m 644 /repo/camera/runtime/camera.env "$STAGE/opt/caihong-camera/camera.env"
@@ -96,9 +94,8 @@ install -m 644 /repo/camera/af-profile-default.json "$STAGE/etc/caihong-camera/a
 install -m 644 /repo/camera/runtime/caihong-camera-runtime.service "$STAGE/usr/lib/systemd/system/caihong-camera-runtime.service"
 install -m 644 /repo/camera/runtime/50-caihong-camera.conf "$STAGE/usr/lib/systemd/user/pipewire.service.d/50-caihong-camera.conf"
 install -m 644 /repo/camera/runtime/50-caihong-camera.conf "$STAGE/usr/lib/systemd/user/wireplumber.service.d/50-caihong-camera.conf"
-install -m 644 /repo/camera/runtime/org.caihong.Camera.desktop "$STAGE/usr/share/applications/org.caihong.Camera.desktop"
 
-# ANR assets (14 files) + kernel ISP firmware profiles (13 files, symlinked where shared)
+# ANR assets (14 files) + kernel ISP firmware profiles (13 files)
 for f in anr-model-0.bin anr-model-1.bin front-anr-model-0.bin front-anr-model-1.bin \
          front-bps-abf.bin front-ife-abf.bin rear-bps-abf.bin rear-ife-abf.bin \
          ife-video-1080.bin ife-video-4k.bin \
@@ -121,11 +118,13 @@ Package: caihong-camera
 Version: ${PKG_VERSION}
 Architecture: arm64
 Maintainer: Conasg <hello@conasg.com>
-Depends: python3 (>= 3.13), python3 (<< 3.14), python3-gi, gir1.2-gtk-4.0, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-tools, libegl1, libgles2, libc6, libgcc-s1, libstdc++6, libgnutls30t64, libudev1, libyaml-0-2
-Description: OnePlus Pad 2 hardware-ISP + autofocus camera stack and app
- Unified libcamera (hardware IFE/IPE/BPS ISP + continuous autofocus), GTK4 GPU
- preview/recording app, ISP/ANR firmware profiles, and PipeWire/WirePlumber
- desktop runtime integration for the OnePlus Pad 2 (caihong).
+Depends: python3 (>= 3.13), python3 (<< 3.14), libc6, libgcc-s1, libstdc++6, libgnutls30t64, libudev1, libyaml-0-2
+Suggests: gnome-snapshot, caihong-camera-app (= ${PKG_VERSION})
+Description: OnePlus Pad 2 hardware-ISP + autofocus camera runtime
+ Unified libcamera (hardware IFE/IPE/BPS ISP, smooth AE/AWB, continuous
+ autofocus), ISP/ANR firmware profiles, and PipeWire/WirePlumber desktop
+ integration for the OnePlus Pad 2 (caihong). Works with standard camera
+ applications such as GNOME Snapshot, browsers, and PipeWire clients.
 EOF
 
 cat > "$STAGE/DEBIAN/conffiles" <<'EOF'
@@ -137,4 +136,29 @@ install -m 755 /repo/camera/runtime/prerm "$STAGE/DEBIAN/prerm"
 
 OUTDEB="/output/caihong-camera_${PKG_VERSION}_arm64.deb"
 dpkg-deb --build --root-owner-group "$STAGE" "$OUTDEB"
+
+# Optional standalone GTK4 camera app (not required for GNOME Snapshot / PipeWire)
+APPSTAGE=$WORK/pkg-app
+install -d -m 755 "$APPSTAGE/opt/caihong-camera/app" "$APPSTAGE/opt/caihong-camera/bin" \
+  "$APPSTAGE/usr/share/applications" "$APPSTAGE/DEBIAN"
+install -m 644 /repo/apps/caihong-camera/*.py "$APPSTAGE/opt/caihong-camera/app/"
+install -m 755 /repo/camera/runtime/caihong-camera "$APPSTAGE/opt/caihong-camera/bin/caihong-camera"
+install -m 644 /repo/camera/runtime/org.caihong.Camera.desktop "$APPSTAGE/usr/share/applications/org.caihong.Camera.desktop"
+
+cat > "$APPSTAGE/DEBIAN/control" <<EOF
+Package: caihong-camera-app
+Version: ${PKG_VERSION}
+Architecture: arm64
+Maintainer: Conasg <hello@conasg.com>
+Depends: caihong-camera (= ${PKG_VERSION}), python3-gi, gir1.2-gtk-4.0, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-tools, libegl1, libgles2
+Replaces: caihong-camera (<< 0.4-1)
+Breaks: caihong-camera (<< 0.4-1)
+Description: Optional GTK4 camera app for OnePlus Pad 2
+ Optional GPU preview/recording app using the caihong-camera hardware-ISP
+ runtime. Standard PipeWire apps (GNOME Snapshot, browsers) do not require
+ this package.
+EOF
+
+OUTAPPDEB="/output/caihong-camera-app_${PKG_VERSION}_arm64.deb"
+dpkg-deb --build --root-owner-group "$APPSTAGE" "$OUTAPPDEB"
 dpkg-deb -I "$OUTDEB"

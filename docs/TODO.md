@@ -133,10 +133,13 @@ objection until clean:
         against path traversal) instead of hardcoding `"qcom-battmgr-bat"`, and verified
         clean Trixie `.deb` rebuild.
       - Remaining: upstream submission polish for `mutter` VRR and `gsd-power`.
-- [ ] **Apps & CLI (`apps/`, `cli/`)**:
-      - Remove root `sudoers` requirement from `caihong-monitor` (or scope read-only
-        telemetry cleanly); evolve `tablet-settings` into a clean OEM-style hardware
-        control utility.
+- [x] **Apps & CLI (`apps/`, `cli/`, `camera/`)**:
+      - Split `caihong-camera` (`0.4-1`) into a desktop/app-agnostic core runtime
+        (zero GTK/GStreamer deps; works directly with GNOME Snapshot and any PipeWire
+        client) plus optional `caihong-camera-app`.
+      - Removed passwordless root `sudoers` rule from `caihong-monitor` so it runs
+        unprivileged by default.
+      - Remaining: evolve `tablet-settings` into a clean OEM-style hardware control utility.
 
 ---
 
@@ -149,8 +152,10 @@ objection until clean:
         (0 failed units, DMI `OnePlus Pad 2/OPD2403`).
       - Qualified `caihong-camera_0.3-3_arm64.deb` (smooth AE/AWB, indoor AE lift, fast AF)
         in standard `org.gnome.Snapshot` over PipeWire.
-- [ ] **Dock touchpad typing stall**: investigate & fix `disable-while-typing` /
-      0.5 s pointer stall on the pogo keyboard dock.
+- [x] **Dock touchpad typing stall**: confirmed live (persists with GNOME `disable-while-typing=false`)
+      that the ~0.5 s post-typing pause is built into the Smart Keyboard MCU firmware (`KA026_A_1.5.7`)
+      as hardware palm rejection; added `/etc/libinput/local-overrides.quirks` (`AttrKeyboardIntegration=external`)
+      so libinput does not stack a second 500 ms DWT lockout on top of it.
 - [ ] **Built-in microphones (WCD939x + SoundWire)** — DT, topology, UCM2, PipeWire
       capture (also unlocks USB-C analog headset / MBHC).
 - [ ] **Fast charging (PPS via SC8547A/SC8547) + battery care** — `charge_control_end_threshold`

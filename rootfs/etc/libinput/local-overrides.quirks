@@ -1,0 +1,8 @@
+# The OnePlus Pad 2 Smart Keyboard MCU (KA026_A_1.5.7) already suppresses
+# touchpad reports in firmware while typing (~0.5 s hardware palm rejection).
+# Mark the pogo keyboard external for libinput DWT so libinput does not stack
+# a redundant 500 ms software disable-while-typing timer on top of it.
+[OnePlus Pad Smart Keyboard]
+MatchUdevType=keyboard
+MatchName=OnePlus Pad Smart Keyboard
+AttrKeyboardIntegration=external

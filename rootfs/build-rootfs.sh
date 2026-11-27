@@ -223,6 +223,7 @@ printf 'tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0\n' > "$R/etc/fstab"
 mkdir -p "$R/etc/systemd/system.conf.d"
 printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$R/etc/systemd/system.conf.d/10-caihong.conf"
 
+install -D -m 644 "$SRC/rootfs/etc/libinput/local-overrides.quirks" "$R/etc/libinput/local-overrides.quirks"
 # UEFI boot-entry store tool, UKI update helpers, and kernel-install plugin
 gcc -static -O2 -Wall -Wextra -Werror -o "$R/usr/local/sbin/boot-store-tool" "$SRC/uefi/menu/storage/boot-store-tool.c"
 install -D -m 755 "$SRC/cli/caihong-boot/caihong-uki.py" "$R/usr/local/lib/caihong-boot/caihong-uki.py"
