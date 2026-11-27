@@ -1,6 +1,7 @@
 /* V3 external-Linux loader. All writes remain disabled in the storage driver.
  * Manifest/hash checks detect corruption; they are not Secure Boot. */
-#include <Library/BaseCryptLib.h>
+#define PAD2_SHA256_MULTIVERSION 1
+#include "Pad2Sha256.h"
 #include "Pad2LinuxManifest.h"
 #include "Pad2ReadBoundedFile.h"
 STATIC CHAR16 mPad2LinuxKernelName[]=L"\\EFI\\PAD2\\LINUX\\Image.efi";
@@ -26,9 +27,8 @@ STATIC VOID Pad2PrepareExternalLinuxFiles(EFI_HANDLE Esp,VOID **Dtb,CHAR16 **Com
   for(UINTN I=0;I<4;++I) {
     Status=Pad2ReadBoundedFile(Root,Names[I],(UINTN)Manifest.Bytes[I],&Data[I]);
     if(EFI_ERROR(Status))Pad2Stop(Names[I],Status);
-    if(!Sha256HashAll(Data[I],(UINTN)Manifest.Bytes[I],Digest))
-      Pad2Stop(L"Linux SHA256 computation",EFI_DEVICE_ERROR);
-    if(CompareMem(Digest,Manifest.Sha256[I],32)!=0)
+    if(!Pad2Sha256Hash(Data[I],(UINTN)Manifest.Bytes[I],Digest) ||
+       CompareMem(Digest,Manifest.Sha256[I],32)!=0)
       Pad2Stop(Names[I],EFI_COMPROMISED_DATA);
   }
   Status=Root->Close(Root);

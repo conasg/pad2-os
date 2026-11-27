@@ -1,8 +1,15 @@
 #ifndef PAD2_SHA256_H
 #define PAD2_SHA256_H
 
+#if defined(MDE_CPU_AARCH64) || defined(MDE_CPU_X64) || defined(MDE_CPU_ARM)
+typedef UINT8  uint8_t;
+typedef UINT32 uint32_t;
+typedef UINT64 uint64_t;
+typedef UINTN  size_t;
+#else
 #include <stddef.h>
 #include <stdint.h>
+#endif
 
 /*
  * Default to portable C when __ARM_FEATURE_SHA2 is absent. A baseline
@@ -163,6 +170,26 @@ static inline void Pad2Sha256(const void *data, size_t len, uint8_t digest[32], 
   Pad2Sha256Init(&ctx, use_arm);
   Pad2Sha256Update(&ctx, data, len);
   Pad2Sha256Final(&ctx, digest);
+}
+
+static inline int Pad2Sha256AutoArm(void) {
+#if PAD2_SHA256_HAS_ARM && defined(__aarch64__) && !defined(PAD2_HOST_TEST)
+  uint64_t isar0 = 0;
+  uint64_t cpacr = 0;
+  __asm__ volatile ("mrs %0, id_aa64isar0_el1" : "=r"(isar0));
+  __asm__ volatile ("mrs %0, cpacr_el1" : "=r"(cpacr));
+  unsigned sha2 = (unsigned)((isar0 >> 12) & 0xFU);
+  int simd_on = ((cpacr >> 20) & 0x3U) == 0x3U;
+  return (simd_on && (sha2 == 1U || sha2 == 2U)) ? 1 : 0;
+#else
+  return 0;
+#endif
+}
+
+static inline int Pad2Sha256Hash(const void *data, size_t len, uint8_t digest[32]) {
+  if ((data == NULL && len != 0) || digest == NULL) return 0;
+  Pad2Sha256(data, len, digest, Pad2Sha256AutoArm());
+  return 1;
 }
 
 #endif

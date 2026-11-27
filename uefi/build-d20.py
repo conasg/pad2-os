@@ -461,10 +461,6 @@ def stage_sources(out: Path, drivers: Path, ufs_data: bytes, session_log: bool) 
     """Populate out/storage-sources/ with all d20 headers and generated arrays."""
     ss = out / 'storage-sources'
     shutil.copytree(MENU / 'storage', ss, ignore=shutil.ignore_patterns('__pycache__', 'Pad2Splash.h'))
-    # Strip #ifdef PAD2_ONEPLUS_SPLASH block to match d20 daily menu.
-    menu_h = ss / 'Pad2ManagedMenu.h'
-    menu_h.write_bytes(re.sub(rb'^#ifdef PAD2_ONEPLUS_SPLASH\n.*?^#endif\n',
-                              b'', menu_h.read_bytes(), flags=re.MULTILINE | re.DOTALL))
 
     for name in [
         'Pad2ShutdownNotify.h', 'Pad2ShutdownChannel.h',
@@ -617,7 +613,7 @@ for sym, fname in [('Xhci', 'XhciDxe.efi'), ('Bus', 'UsbBusDxe.efi'), ('Mass', '
 
 for sym, blob in usb_inputs:
     usb_hdr.append('STATIC CONST UINT8 Pad2Usb' + sym + 'Image[]={' + ','.join(str(b) for b in blob) + '};')
-Path('/out/Pad2UsbHostImages.h').write_text('\n'.join(usb_hdr) + '\n')
+Path('/storage/Pad2UsbHostImages.h').write_text('\n'.join(usb_hdr) + '\n')
 (edk2_out / 'manifest.json').write_text(json.dumps(meta, indent=2) + '\n')
 print('Extracted 6 standard EDK2 drivers:', {k: v['sha256'][:12] for k, v in meta.items()})
 COLLECT_EDK2
@@ -629,66 +625,126 @@ rm -f Mu_Basecore/MdeModulePkg/Bus/Pci/XhciDxe/Pad2UsbTrace.* \
       Mu_Basecore/MdeModulePkg/Bus/Usb/UsbBusDxe/Pad2UsbTrace.*
 
 echo "=== Pass 2: Building d20 UEFI firmware ==="
-python3 - <<'PATCH_D20'
+python3 - <<'STAGE_D20'
 from pathlib import Path
+import re
 import shutil
+import subprocess
+import sys
 
+def once(text, old, new):
+    assert text.count(old) == 1, f'expected 1 match for {old!r}, got {text.count(old)}'
+    return text.replace(old, new)
+
+# 1. Platform DSC (fixes SMBIOS SKU/BoardModel to OPD2403)
+shutil.copy2('/menu/caihongPkg/caihong.dsc', 'Platforms/OnePlus/caihongPkg/caihong.dsc')
+
+# 2. Clean canonical d20 C modules (replaces the 6-script patch-*.py chain)
 lib = Path('Silicon/Silicium/SiliciumPkg/Library/BootManagerLib')
-shutil.copy2('/storage/Pad2StorageProbe.h', lib / 'Pad2StorageProbe.h')
+for name in ['Pad2RamBoot.c', 'Pad2ManagedMenu.h', 'Pad2StorageProbe.h',
+             'Pad2PowerActions.h', 'Pad2MenuRender.h']:
+    shutil.copy2('/menu/d20/' + name, lib / name)
+shutil.copy2(lib / 'Pad2RamBoot.c', '/out/built-Pad2RamBoot.c')
+shutil.copy2(lib / 'Pad2ManagedMenu.h', '/out/built-Pad2ManagedMenu.h')
+shutil.copy2(lib / 'Pad2StorageProbe.h', '/out/built-Pad2StorageProbe.h')
+
+traces = list(Path('.').rglob('Pad2DxeTrace.h'))
+assert traces, 'Pad2DxeTrace.h not found in Mu tree'
+for t in traces:
+    shutil.copy2('/menu/d20/Pad2DxeTrace.h', t)
+
+markers = list(Path('.').rglob('Pad2Markers.h'))
+assert markers, 'Pad2Markers.h not found in Mu tree'
+for m in markers:
+    shutil.copy2('/menu/d20/Pad2Markers.h', m)
+
+# 3. Supporting storage, USB, firmware, and self-contained SHA-256 headers
+#    (uses Pad2Sha256.h directly; no OpensslPkg/BaseCryptLib added to BdsDxe)
 shutil.copy2('/out/Pad2RestrictedDriver.h', lib / 'Pad2RestrictedDriver.h')
 shutil.copy2('/out/Pad2StandardDrivers.h', lib / 'Pad2StandardDrivers.h')
-shutil.copy2('/out/Pad2UsbHostImages.h', lib / 'Pad2UsbHostImages.h')
-shutil.copy2('/storage/Pad2UsbChargerImages.h', lib / 'Pad2UsbChargerImages.h')
-for name in ['Pad2BootDisk.h', 'Pad2StandardStorageProbe.h', 'Pad2Gpt.h', 'Pad2BootStore.h',
-             'Pad2LoadOption.h', 'Pad2DeferredStorage.h', 'Pad2LinuxFiles.h', 'Pad2ReadExactFile.h']:
+shutil.copy2('/storage/Pad2Payload.h', Path('Silicon/Silicium/SiliciumPkg/Sec/Pad2Payload.h'))
+
+storage_headers = [
+    'Pad2Sha256.h', 'Pad2Payload.h', 'Pad2MenuPolicy.h',
+    'Pad2BootDisk.h', 'Pad2StandardStorageProbe.h', 'Pad2Gpt.h', 'Pad2BootStore.h',
+    'Pad2LoadOption.h', 'Pad2DeferredStorage.h', 'Pad2LinuxManifest.h',
+    'Pad2ReadBoundedFile.h', 'Pad2ExternalLinuxFiles.h', 'Pad2KpocFlag.h',
+    'Pad2BootImport.h', 'Pad2BootSelection.h', 'Pad2ShelfIcons.h', 'Pad2RebootReason.h',
+    'Pad2UsbMenu.h', 'Pad2UsbPath.h', 'UsbBootAudit.c', 'Pad2UsbHost.h',
+    'Pad2UsbHostImages.h', 'Pad2UsbChargerImages.h', 'Pad2NativeService.h',
+    'Pad2DspIpcRoute.h', 'Pad2DspStop.h', 'Pad2DspStopPolicy.h', 'Pad2DspNativePins.h',
+    'Pad2ScmObserver.h', 'Pad2UsbNativeRelease.h', 'Pad2UsbTrace.h', 'Pad2UsbTraceUi.h',
+    'Pad2UsbPortSnapshot.h', 'Pad2UsbPortAuditUi.h', 'Pad2UsbPower.h',
+    'Pad2UsbPowerSession.h', 'Pad2UsbPlug.h', 'Pad2UsbHostQuiesce.h',
+    'Pad2UsbPowerTypes.h', 'Pad2UsbPowerNativeOffsets.h', 'Pad2UsbPilStop.h',
+    'Pad2UsbOsRestore.h', 'Pad2UsbOsRestorePolicy.h', 'Pad2UsbHandoff.h', 'Pad2UsbShutdown.h',
+    'Pad2ShutdownChannel.h', 'Pad2ShutdownChannelImage.h',
+    'Pad2FirmwarePreflight.h', 'Pad2FirmwareSourceData.h',
+    'Pad2FirmwareRamFs.h', 'Pad2FirmwareSourceProbe.h',
+    'Pad2FirmwareLoad.h', 'Pad2FirmwareLoadPolicy.h',
+    'Pad2VcsDeferred.h', 'Pad2VcsRegistry.h', 'Pad2OsByte.h', 'Pad2OsBytePolicy.h',
+    'Pad2OsMemory.h', 'Pad2FirmwareCombinedPolicy.h', 'Pad2FirmwarePowerOff.h', 'Pad2VcsImage.h',
+]
+for name in storage_headers:
     shutil.copy2('/storage/' + name, lib / name)
 
-p = lib / 'Pad2RamBoot.c'
-s = p.read_text()
-prefix = (
-    '#define PAD2_BOOT_DISK_ONLY 1\n'
-    '#define PAD2_STANDARD_STORAGE_PROBE 1\n'
-    '#define PAD2_LINUX_FILE_BOOT 1\n'
+# 4. Minimal single-pass Mu-Silicium upstream platform tweaks
+# 4a. Top-left console alignment in GraphicsConsole.c
+consoles = list(Path('Mu_Basecore').rglob('GraphicsConsole.c'))
+assert len(consoles) == 1, consoles
+g, n = re.subn(r'(NewModeBuffer\[ValidCount\]\.Delta[XY]\s*=)[^;]+;', r'\1 0;', consoles[0].read_text())
+assert n == 6, n
+consoles[0].write_text(g)
+
+# 4b. BootShim.S: drop early debug markers (SEC stage-5 blanks once with caches on)
+shim = Path('BootShim/BootShim.S')
+st = shim.read_text()
+a = st.index('_Start:\n  PAD2_MARK 0, 0x00FFFFFF\n')
+b = st.index('  /* PAD2_SHIM_HALT_POINT */\n', a)
+st = st[:a] + '_Start:\n  /* Pad2 fast start: no early markers or uncached blank; SEC blanks with caches on. */\n' + st[b:]
+st = once(st, '  PAD2_MARK 1, 0x0000FFFF\n', '')
+shim.write_text(st)
+
+# 4c. Fast start: omit QcomChargerDxe / ChargerExDxe from boot FV (loaded on-demand for USB)
+for inc in ('APRIORI.inc', 'DXE.inc'):
+    hits = [p for p in Path('.').rglob(inc) if 'caihong' in str(p).lower()]
+    assert len(hits) == 1, (inc, hits)
+    it = hits[0].read_text()
+    for name in ('QcomChargerDxe/QcomChargerDxeLA.inf', 'ChargerExDxe/ChargerExDxe.inf'):
+        line = f'  INF Binaries/caihong/QcomPkg/Drivers/{name}\n'
+        it = once(it, line, f'  # Pad2 fast start: {name} omitted (loaded on demand for USB)\n')
+    hits[0].write_text(it)
+
+# 4d. AArch64 fault register report on framebuffer serial port
+C = 'SystemContext.SystemContextAArch64->'
+fault_line = (
+    f'  CharCount = AsciiSPrint (Buffer, sizeof (Buffer), "X0 %lx X1 %lx LR %lx SP %lx\\n", '
+    f'{C}X0, {C}X1, {C}LR, {C}SP);\n'
+    '  SerialPortWrite ((UINT8 *)Buffer, CharCount); /* Pad2 exception report */\n'
+    f'  CharCount = AsciiSPrint (Buffer, sizeof (Buffer), "ESR %lx FAR %lx ELR %lx\\n", '
+    f'{C}ESR, {C}FAR, {C}ELR);\n'
+    '  SerialPortWrite ((UINT8 *)Buffer, CharCount);\n'
 )
-s = s.replace('No internal filesystem has been opened.', 'Linux file boot stopped. Physical reset required.')
-needle = 'STATIC VOID Pad2BootMenu (VOID) {'
-assert s.count(needle) == 1
-s = s.replace(needle, prefix + '#include "Pad2StorageProbe.h"\n#include "Pad2LinuxFiles.h"\n' + needle)
-s = s.replace('EFI_HANDLE InitrdHandle = NULL, Child = NULL;',
-              'EFI_HANDLE InitrdHandle = NULL, Child = NULL;\n  EFI_DEVICE_PATH_PROTOCOL *KernelPath = NULL;')
-needle = '  Status = gBS->InstallConfigurationTable(&mPad2FdtGuid, Dtb);'
-assert s.count(needle) == 1
-s = s.replace(needle,
-              '  if (Choice == 0) {\n'
-              '    EFI_HANDLE Esp=Pad2StorageProbe();\n'
-              '    Pad2PrepareLinuxFiles(Esp,&Dtb,&Command,KernelBytes,CommandBytes);\n'
-              '    KernelPath=FileDevicePath(Esp,mPad2LinuxKernelName);\n'
-              '    if(KernelPath==NULL)Pad2Stop(L"Linux kernel device path",EFI_OUT_OF_RESOURCES);\n'
-              '  }\n' + needle)
-needle = 'gBS->LoadImage(FALSE, gImageHandle, NULL, Kernel, KernelBytes, &Child)'
-assert s.count(needle) == 1
-s = s.replace(needle, 'gBS->LoadImage(FALSE, gImageHandle, KernelPath, KernelPath ? NULL : Kernel, KernelPath ? 0 : KernelBytes, &Child)')
-s = '#define PAD2_USB_CHARGER_ON_DEMAND 1\n' + s
-p.write_text(s)
-PATCH_D20
+for name in [
+    'Common/Mu/MsCorePkg/Library/MemoryProtectionExceptionHandlerLib/MemoryProtectionExceptionHandlerLibAArch64.c',
+    'Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c',
+]:
+    fp = Path(name)
+    ft = fp.read_text()
+    anchor = 'Exception at 0x%016lx\\n", '
+    at = ft.index(anchor)
+    end = ft.index('SerialPortWrite ((UINT8 *)Buffer, CharCount);\n', at) + len('SerialPortWrite ((UINT8 *)Buffer, CharCount);\n')
+    assert ft.count(anchor) == 1 and 'Pad2 exception report' not in ft, name
+    fp.write_text(ft[:end] + fault_line + ft[end:])
+
+# 4e. DSP stop isolation
+subprocess.run([sys.executable, '/storage/isolate-dsp-stop.py', '--work', '.',
+                '--report', '/out/dsp-isolation.json'], check=True)
+print(f'Staged clean d20 C modules ({len(traces)} trace, {len(markers)} marker headers) and Mu tweaks.')
+STAGE_D20
 
 cp /out/PmicGlinkDxe.usb-power.efi Binaries/caihong/QcomPkg/Drivers/PmicGlinkDxe/PmicGlinkDxe.efi
 cp /out/PILProxyDxe.usb-guard.efi Binaries/caihong/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.efi
-
-# patch-managed-menu.py copies Pad2UsbHostImages.h from /storage, so stage it there via copy into lib after or symlink
-export PAD2_EXTERNAL_LINUX=1 PAD2_MANAGED_ENTRIES=1 PAD2_CLEAN_DISPLAY=1
-export PAD2_EXCEPTION_REPORT=1 PAD2_BOOT_MODE_POLICY=1 PAD2_FAST_START=1
-export PAD2_STOCK_UFS=1 PAD2_BOOT_DISK_ONLY=1 PAD2_POWER_ACTIONS=1
-export PAD2_USB_MENU=1 PAD2_USB_HOST=1 PAD2_USB_FIRMWARE=1 PAD2_USB_CHARGER_ON_DEMAND=1
-export PAD2_SHUTDOWN_CHANNEL=1 PAD2_FIRMWARE_PREFLIGHT=1 PAD2_FIRMWARE_SOURCE_PROBE=1 PAD2_FIRMWARE_LOAD_PROBE=1
-export PAD2_SHUTDOWN_NOTIFY=0
-
-python3 /storage/patch-external-linux.py
-python3 /storage/patch-managed-menu.py
-python3 /storage/patch-clean-display.py
-python3 /storage/patch-exception-report.py
-python3 /storage/patch-boot-mode.py
-python3 /storage/patch-fast-start.py
 
 rm -rf Build/caihongPkg
 /work/venv/bin/python build_uefi.py -d caihong -r RELEASE
@@ -745,16 +801,7 @@ def main() -> None:
                 args.builder, 'bash', '-lc', 'cp -a /baseline/. /work/',
             ], stdout=log, stderr=subprocess.STDOUT)
 
-        # Ensure /storage/Pad2UsbHostImages.h exists for patch-managed-menu.py (it will be overwritten inside container if needed)
-        # Better: mount out/storage-sources rw so Pass 1 writes Pad2UsbHostImages.h directly there!
         print('[uefi] running 2-pass Mu-Silicium build inside Docker...')
-        script = MU_TWO_PASS_SCRIPT.replace(
-            "Path('/out/Pad2UsbHostImages.h').write_text",
-            "Path('/storage/Pad2UsbHostImages.h').write_text",
-        ).replace(
-            "shutil.copy2('/out/Pad2UsbHostImages.h', lib / 'Pad2UsbHostImages.h')",
-            "shutil.copy2('/storage/Pad2UsbHostImages.h', lib / 'Pad2UsbHostImages.h')",
-        )
         with (out / 'build.log').open('w') as log:
             run([
                 'docker', 'run', '--rm', '--network', 'none',
@@ -764,7 +811,7 @@ def main() -> None:
                 '-v', f'{BLOBS_UEFI}:/blobs:ro',
                 '-v', f'{out / "storage-sources"}:/storage',
                 '-v', f'{out}:/out',
-                args.builder, 'bash', '-lc', script,
+                args.builder, 'bash', '-lc', MU_TWO_PASS_SCRIPT,
             ], stdout=log, stderr=subprocess.STDOUT)
     finally:
         if not args.keep_work_volume:

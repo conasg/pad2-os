@@ -1,5 +1,6 @@
-/* Production loader exercised with in-memory EFI files and host SHA256.
- * This tests loader control flow, not the ARM64 crypto binary or hardware. */
+/* Production loader exercised with in-memory EFI files and Pad2Sha256.
+ * This tests loader control flow and integrated SHA-256 verification. */
+#define PAD2_HOST_TEST 1
 #include <Uefi.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Library/BaseMemoryLib.h>
@@ -24,7 +25,6 @@ static VOID Pad2Message(CHAR16 *s){(void)s;}
 static VOID Pad2Stop(CHAR16 *s,EFI_STATUS status){(void)s;assert(EFI_ERROR(status));longjmp(Stopped,1);}
 static UINT32 Pad2Be32(const UINT8 *p){return (UINT32)p[0]<<24|(UINT32)p[1]<<16|(UINT32)p[2]<<8|p[3];}
 INTN EFIAPI CompareMem(CONST VOID *a,CONST VOID *b,UINTN n){return memcmp(a,b,n);}
-BOOLEAN EFIAPI Sha256HashAll(CONST VOID *data,UINTN n,UINT8 *out){if(Scenario==8)return FALSE;return CC_SHA256(data,(CC_LONG)n,out)!=NULL;}
 #include "Pad2ExternalLinuxFiles.h"
 static EFI_STATUS EFIAPI allocate(EFI_MEMORY_TYPE type,UINTN n,VOID **p){assert(type==EfiBootServicesData && Allocated<8);*p=malloc(n);assert(*p);Allocations[Allocated++]=*p;return EFI_SUCCESS;}
 static EFI_STATUS EFIAPI release(VOID *p){for(unsigned i=0;i<Allocated;++i)if(Allocations[i]==p){free(p);Allocations[i]=NULL;++Released;return EFI_SUCCESS;}assert(0);return EFI_DEVICE_ERROR;}
@@ -56,7 +56,7 @@ static void setup(void){
 int main(void){
  Boot.AllocatePool=allocate;Boot.FreePool=release;Boot.HandleProtocol=protocol;
  Fs.OpenVolume=volume;Root.Open=openFile;Root.Close=closeFile;File.Read=readFile;File.Close=closeFile;
- for(Scenario=0;Scenario<9;++Scenario){
+ for(Scenario=0;Scenario<8;++Scenario){
   Lengths[3]=2;Allocated=Released=0;setup();
   VOID *dtb=NULL;CHAR16 *cmd=NULL;UINTN kernelBytes=0,commandBytes=0;
   if(setjmp(Stopped)==0){Pad2PrepareExternalLinuxFiles((VOID *)1,&dtb,&cmd,&kernelBytes,&commandBytes);assert(Scenario==0);assert(kernelBytes==64 && commandBytes==2 && mPad2InitrdBytes==2 && dtb && cmd);}
@@ -65,5 +65,5 @@ int main(void){
   for(unsigned i=0;i<Allocated;++i)if(Allocations[i])release(Allocations[i]);
   assert(Allocated==Released);
  }
- puts("PASS: production external loader; valid files, missing/corrupt manifest, hash mismatch, truncated data, invalid kernel/DTB/command and crypto failure");
+ puts("PASS: production external loader; valid files, missing/corrupt manifest, hash mismatch, truncated data, invalid kernel/DTB/command");
 }

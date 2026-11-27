@@ -1,5 +1,6 @@
 /* Terminal source qualification. Optional controlled-load variant follows only
  * after every source/config/memory check passes. */
+#include "Pad2Sha256.h"
 #include "Pad2FirmwareRamFs.h"
 STATIC UINT64 Pad2FwLoad64(CONST UINT8 *P){UINT64 V;CopyMem(&V,P,8);return V;}
 STATIC UINT32 Pad2FwLoad32(CONST UINT8 *P){UINT32 V;CopyMem(&V,P,4);return V;}
@@ -78,7 +79,7 @@ STATIC VOID Pad2FwSourceProbe(VOID) {
   VOID *Data=NULL;S=gBS->AllocatePool(EfiBootServicesData,F->Bytes,&Data);
   if(EFI_ERROR(S))Pad2Stop(L"RAM firmware read buffer",S);
   UINTN N=F->Bytes;S=File->Read(File,&N,Data);UINT8 Digest[32];
-  if(EFI_ERROR(S)||N!=F->Bytes||!Sha256HashAll(Data,N,Digest)||CompareMem(Digest,F->Digest,32))
+  if(EFI_ERROR(S)||N!=F->Bytes||!Pad2Sha256Hash(Data,N,Digest)||CompareMem(Digest,F->Digest,32))
    Pad2Stop(L"RAM filesystem file verification",EFI_COMPROMISED_DATA);
   gBS->FreePool(Data);S=File->Close(File);if(EFI_ERROR(S))Pad2Stop(L"Close RAM firmware file",S);
  }

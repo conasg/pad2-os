@@ -56,8 +56,8 @@
   gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemManufacturer|"OnePlus"
   gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"OnePlus Pad 2"
   gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemModel|"Pad 2"
-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"OPD2404"
-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemBoardModel|"OPD2404"
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"OPD2403"
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemBoardModel|"OPD2403"
 
   #
   # Simple Frame Buffer

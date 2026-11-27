@@ -9,8 +9,8 @@ static UINT8 *mPad2Base;
 static VOID Pad2Stop(CHAR16 *Text,EFI_STATUS S){(void)Text;LastStatus=S;++Stopped;longjmp(Stop,1);}
 static VOID Pad2Message(CHAR16 *Text){(void)Text;++Messages;}
 static VOID CpuDeadLoop(VOID){longjmp(Stop,2);}
+#define PAD2_HOST_TEST 1
 static UINTN UnicodeSPrint(CHAR16 *Out,UINTN N,CONST CHAR16 *Fmt,...){(void)Out;(void)N;(void)Fmt;return 0;}
-static BOOLEAN Sha256HashAll(CONST VOID *B,UINTN N,UINT8 *D){(void)B;(void)N;(void)D;return FALSE;}
 #include "Pad2FirmwareSourceProbe.h"
 static EFI_STATUS EFIAPI alloc(EFI_MEMORY_TYPE T,UINTN N,VOID **P){(void)T;*P=malloc(N);return *P?EFI_SUCCESS:EFI_OUT_OF_RESOURCES;}
 static EFI_STATUS EFIAPI release(VOID *P){free(P);return EFI_SUCCESS;}

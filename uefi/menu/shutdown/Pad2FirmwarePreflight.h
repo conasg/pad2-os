@@ -1,5 +1,6 @@
 /* Terminal, read-only preflight. No PIL load, PAS call, PMIC write or reset.
  * Missing live-state evidence must not be replaced with assumed firmware state. */
+#include "Pad2Sha256.h"
 #include "Pad2FirmwareSourceData.h"
 #ifdef PAD2_FIRMWARE_SOURCE_PROBE
 #include "Pad2FirmwareSourceProbe.h"
@@ -18,7 +19,7 @@ STATIC VOID Pad2FirmwarePreflight(VOID) {
    CONST PAD2_FW_FILE *F=&mPad2FirmwareFiles[I];
    if(F->Offset>PAD2_FIRMWARE_SOURCE_BYTES || !F->Bytes ||
       F->Bytes>PAD2_FIRMWARE_SOURCE_BYTES-F->Offset ||
-      !Sha256HashAll(mPad2Base+PAD2_FIRMWARE_SOURCE_OFFSET+F->Offset,F->Bytes,Digest) ||
+      !Pad2Sha256Hash(mPad2Base+PAD2_FIRMWARE_SOURCE_OFFSET+F->Offset,F->Bytes,Digest) ||
       CompareMem(Digest,F->Digest,32))Pad2Stop(L"Firmware RAM file verification",EFI_COMPROMISED_DATA);
  }
  Pad2Message(L"All 60 original firmware files verified in RAM.\r\n");
