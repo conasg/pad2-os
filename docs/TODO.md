@@ -142,10 +142,13 @@ objection until clean:
 
 ## Phase 3 — Remaining Hardware & Daily-Use Features
 
-- [ ] **Live tablet qualification of Phase 2 builds**:
-      - RAM-boot (`fastboot boot`) updated `pad2-uefi-d20-avb.img` (`OPD2403`, `Pad2Sha256`),
-        install `7.3.0-caihong-g8c5beb395546` UKI via `caihong-boot uki-install`, and
-        verify `caihong-camera_0.3-1_arm64.deb` smooth AE/AWB on rear/front cameras.
+- [x] **Live tablet qualification of Phase 2 builds** (2026-11-27):
+      - RAM-booted and flashed clean `pad2-uefi-d20-avb.img` (`e065994e`, `OPD2403` SMBIOS,
+        `Pad2Sha256` with zero OpenSSL in BDS, UKI Linux icon & restart auto-select) to `boot_b`.
+      - Installed and booted `7.3.0-caihong-g8c5beb395546` UKI via `caihong-boot uki-install`
+        (0 failed units, DMI `OnePlus Pad 2/OPD2403`).
+      - Qualified `caihong-camera_0.3-3_arm64.deb` (smooth AE/AWB, indoor AE lift, fast AF)
+        in standard `org.gnome.Snapshot` over PipeWire.
 - [ ] **Dock touchpad typing stall**: investigate & fix `disable-while-typing` /
       0.5 s pointer stall on the pogo keyboard dock.
 - [ ] **Built-in microphones (WCD939x + SoundWire)** — DT, topology, UCM2, PipeWire
