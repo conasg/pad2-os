@@ -153,6 +153,23 @@ STATIC BOOLEAN mPad2StatusMuted=TRUE;  /* countdown/progress grey; notices red *
 STATIC UINTN mPad2BarLit;              /* lit pixels of the countdown line */
 STATIC UINTN mPad2StartKind=Pad2KindEfi;
 
+STATIC BOOLEAN Pad2EntryIsLinuxUki(CONST UINT8 *Option,UINTN Bytes) {
+  STATIC CONST CHAR8 Prefix[]="\\efi\\linux\\";
+  PAD2_LOAD_OPTION_VIEW V;
+  if(!Pad2LoadOptionView(Option,Bytes,&V))return FALSE;
+  CONST UINT8 *P=Option+V.FilePathOffset;
+  if(V.FilePathBytes<76 || P[0]!=4 || P[1]!=1 || Pad2Lo16(P+2)!=42 ||
+     P[40]!=2 || P[41]!=2 || P[42]!=4 || P[43]!=4)return FALSE;
+  UINTN FileBytes=Pad2Lo16(P+44);
+  if(FileBytes<30 || FileBytes+46!=V.FilePathBytes || ((FileBytes-4)&1))return FALSE;
+  for(UINTN I=0;I<11;++I){
+    UINT16 C=Pad2Lo16(P+46+I*2);
+    if(C=='/')C='\\';
+    else if(C>='A' && C<='Z')C=(UINT16)(C+32);
+    if(C!=(UINT16)(UINT8)Prefix[I])return FALSE;
+  }
+  return TRUE;
+}
 STATIC UINTN Pad2ShelfKind(UINTN I) {
   if(I>=mPad2ShelfCount){UINTN A=I-mPad2ShelfCount;return A==0?Pad2KindReboot:A==1?Pad2KindPower:Pad2KindFastboot;}
   /* Optional PAD2_SHELF_IS_USB(I) matches discovered disks in
@@ -163,7 +180,7 @@ STATIC UINTN Pad2ShelfKind(UINTN I) {
 #endif
   if(!mPad2Managed)return I==0?Pad2KindAndroid:Pad2KindLinux;
   if(I<mPad2Entries.Count){UINTN B=0;CONST UINT8 *E=Pad2Entry(I,&B);INTN K=Pad2EntryKind(E,B);
-    return K==0?Pad2KindAndroid:K==1?Pad2KindLinux:Pad2KindEfi;}
+    return K==0?Pad2KindAndroid:(K==1 || Pad2EntryIsLinuxUki(E,B))?Pad2KindLinux:Pad2KindEfi;}
   return Pad2KindEfi;                  /* USB pseudo-entries (research builds) */
 }
 STATIC CONST UINT8 *Pad2ShelfIcon(UINTN Kind,UINTN *Size) {
@@ -563,18 +580,27 @@ STATIC INTN Pad2ChooseManaged(BOOLEAN AndroidReady) {
 #ifdef PAD2_POWER_ACTIONS
   Count+=PAD2_POWER_ACTION_COUNT;
 #endif
-  unsigned Automatic=(AndroidReady && !mPad2EntryWarning)?1U:0U;
+  BOOLEAN DefaultNeedsAndroid=!mPad2Managed;
+  if(mPad2Managed){UINTN B=0;CONST UINT8 *E=Pad2Entry(0,&B);DefaultNeedsAndroid=(Pad2EntryKind(E,B)==0);}
+  unsigned Automatic=((!DefaultNeedsAndroid || AndroidReady) && !mPad2EntryWarning)?1U:0U;
 #ifdef PAD2_SHUTDOWN_STATE_AUDIT
   Automatic=0; /* RAM diagnostic only; persistent default is unchanged. */
 #endif
   UINTN Target=0;
   if(Pad2BootModeLinuxRestart()) {
-    if(!mPad2Managed)Target=1; /* recovery choices: Android, Linux */
-    else for(UINTN I=0;I<mPad2Entries.Count;++I){
-      UINTN B=0;CONST UINT8 *E=Pad2Entry(I,&B);
-      if(Pad2EntryKind(E,B)==1){Target=I;break;}
+    BOOLEAN FoundLinux=FALSE;
+    if(!mPad2Managed){Target=1;FoundLinux=TRUE;} /* recovery choices: Android, Linux */
+    else {
+      for(UINTN I=0;I<mPad2Entries.Count;++I){
+        UINTN B=0;CONST UINT8 *E=Pad2Entry(I,&B);
+        if(Pad2EntryIsLinuxUki(E,B)){Target=I;FoundLinux=TRUE;break;}
+      }
+      if(!FoundLinux)for(UINTN I=0;I<mPad2Entries.Count;++I){
+        UINTN B=0;CONST UINT8 *E=Pad2Entry(I,&B);
+        if(Pad2EntryKind(E,B)==1){Target=I;FoundLinux=TRUE;break;}
+      }
     }
-    if(Target!=0){State.Selected=(unsigned)Target;if(!mPad2EntryWarning)Automatic=1U;}
+    if(FoundLinux){State.Selected=(unsigned)Target;if(!mPad2EntryWarning)Automatic=1U;}
   }
   unsigned Timeout=mPad2Managed && mPad2Entries.Registry.HasTimeout?mPad2Entries.Registry.Timeout:5;
   UINT64 Started=ChCounter(),Frequency=ChFrequency();INTN Previous=-1;int Shown=-2;
