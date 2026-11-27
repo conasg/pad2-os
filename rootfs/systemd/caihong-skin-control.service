@@ -1,0 +1,12 @@
+[Unit]
+Description=OnePlus Pad 2 skin-temperature CPU, GPU, and backlight controller
+After=systemd-udev-settle.service caihong-shell-back.service
+Wants=caihong-shell-back.service
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe caihong_skin_control
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

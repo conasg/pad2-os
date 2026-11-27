@@ -43,9 +43,10 @@ mkdir -p "$R/usr/lib/firmware"
 cp -a "$FWDIR"/. "$R/usr/lib/firmware/"
 rm -f "$R/usr/lib/firmware/.gitkeep"
 
-# Skin thermal control module autoload + active mode (in-tree caihong_skin_control.ko)
+# Skin thermal control module config + systemd loader (loads after GPU/cpufreq probe)
 install -D -m 644 "$SRC/rootfs/modprobe.d/caihong-skin.conf" "$R/etc/modprobe.d/caihong-skin.conf"
-install -D -m 644 "$SRC/rootfs/modules-load.d/caihong-skin.conf" "$R/etc/modules-load.d/caihong-skin.conf"
+install -D -m 644 "$SRC/rootfs/systemd/caihong-skin-control.service" "$R/etc/systemd/system/caihong-skin-control.service"
+chroot "$R" systemctl enable caihong-skin-control.service >/dev/null
 
 # Speakers: UCM, WirePlumber default volume, and per-unit AW88399 calibration
 U=$R/usr/share/alsa/ucm2
