@@ -42,9 +42,12 @@ static void printEfiPath(const uint8_t *option,size_t bytes){
 }
 static int transfer(void *ctx,unsigned slot,size_t offset,uint8_t *p,size_t n,int writing) {
   FILES *f=ctx;if(slot>1 || offset>PAD2_STORE_SLOT_BYTES || n>PAD2_STORE_SLOT_BYTES-offset)return -1;
-  while(n){ssize_t got=writing?pwrite(f->fd[slot],p,n,(off_t)offset):pread(f->fd[slot],p,n,(off_t)offset);
-    if(got<0 && errno==EINTR)continue;if(got<=0)return -1;
-    p+=got;offset+=(size_t)got;n-=(size_t)got;}
+  while(n){
+    ssize_t got=writing?pwrite(f->fd[slot],p,n,(off_t)offset):pread(f->fd[slot],p,n,(off_t)offset);
+    if(got<0 && errno==EINTR)continue;
+    if(got<=0 || (size_t)got>n)return -1;
+    p+=got;offset+=(size_t)got;n-=(size_t)got;
+  }
   return 0;
 }
 static int readSlot(void *c,unsigned s,size_t o,uint8_t *p,size_t n){return transfer(c,s,o,p,n,0);}
@@ -75,10 +78,12 @@ int main(int argc,char **argv){
   if(appending){
     struct stat st;int in=open(argv[4],O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
     if(in<0)goto done;
-    if(fstat(in,&st)||!S_ISREG(st.st_mode)||st.st_nlink!=1||st.st_size<8||st.st_size>PAD2_STORE_BODY_BYTES-32){close(in);goto done;}
-    size_t bytes=(size_t)st.st_size,at=0;
-    while(at<bytes){ssize_t n=pread(in,input+at,bytes-at,(off_t)at);if(n<0&&errno==EINTR)continue;if(n<=0){close(in);goto done;}at+=(size_t)n;}
+    if(fstat(in,&st)||!S_ISREG(st.st_mode)||st.st_nlink!=1||st.st_size<8||st.st_size>(off_t)(PAD2_STORE_BODY_BYTES-32)){close(in);goto done;}
+    size_t bytes=(size_t)st.st_size;
+    FILES source={{in,in}};
+    int failed=readSlot(&source,0,0,input,bytes);
     close(in);
+    if(failed)goto done;
     if(readSlot(&f,0,0,work[0],PAD2_STORE_SLOT_BYTES)||readSlot(&f,1,0,work[1],PAD2_STORE_SLOT_BYTES))goto done;
     PAD2_BOOT_IMPORT current;const enum Pad2ImportRead reads[2]={Pad2ImportReadOk,Pad2ImportReadOk};
     if(Pad2BootImportReadOnly(work,reads,&current)!=Pad2ImportOk||!current.Count)goto done;
@@ -141,8 +146,12 @@ int main(int argc,char **argv){
     if(!strcmp(kind,"efi"))printEfiPath(o,ob);
     printf("}");}
   printf("]");}
-  if(appending)printf(",\"appended_number\":%u,\"already_present\":%s",appendedNumber,alreadyPresent?"true":"false");puts("}");result=0;
+  if(appending)printf(",\"appended_number\":%u,\"already_present\":%s",appendedNumber,alreadyPresent?"true":"false");
+  puts("}");
+  result=0;
  done:
-  if(f.fd[0]>=0)close(f.fd[0]);if(f.fd[1]>=0)close(f.fd[1]);
-  if(result)fprintf(stderr,"STOP: snapshot operation refused or failed.\n");return result;
+  if(f.fd[0]>=0)close(f.fd[0]);
+  if(f.fd[1]>=0)close(f.fd[1]);
+  if(result)fprintf(stderr,"STOP: snapshot operation refused or failed.\n");
+  return result;
 }
