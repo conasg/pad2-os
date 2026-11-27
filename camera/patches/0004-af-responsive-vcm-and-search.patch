@@ -1,0 +1,63 @@
+From: Conasg <hello@conasg.com>
+Subject: [PATCH] pipeline: simple: tune calibrated AF VCM bounds and dwell for fast first-try lock
+
+The GT9772 VCM driver initializes hardware AAC4 ringing control with an
+11.1 ms period, so the bringup profile clamps (max 12 DAC/34 ms, 100 ms
+guard, 3-frame wait + 3-sample median) unnecessarily dragged sweeps out to
+6-15 s and triggered mid-sweep restarts. Relax the validation bounds to
+match GT9772 hardware capability, use a 2-frame settle guard (66 ms at
+30 fps) and 2-sample average per position for fast, reliable locking.
+
+Signed-off-by: Conasg <hello@conasg.com>
+---
+diff --git a/src/libcamera/pipeline/simple/caihong-af-profile.h b/src/libcamera/pipeline/simple/caihong-af-profile.h
+index 1111111..2222222 100644
+--- a/src/libcamera/pipeline/simple/caihong-af-profile.h
++++ b/src/libcamera/pipeline/simple/caihong-af-profile.h
+@@ -115,8 +115,8 @@ struct CaihongAfProfile {
+ 		if (!infinity || !macro || !im || !mm || !count || !photoSteps || !videoSteps || !photoBroadSteps || !videoBroadSteps ||
+ 		    !drop || !prominence || !verification || !contrastChange || !appearanceChange || !exposureChange || !comparisonExposureChange ||
+ 		    !lumaChange || !stable || !cooldown || !cap || !interval || !guard || !timeout || !continuous ||
+-		    *cap > 12 || *interval < 34000 || *interval > 1000000 ||
+-		    *guard < 100000 || *guard > 1000000 || *timeout > 60000)
++		    *cap > 64 || *interval < 10000 || *interval > 1000000 ||
++		    *guard < 40000 || *guard > 1000000 || *timeout > 60000)
+ 			return std::nullopt;
+ 		auto lens = caihong::FocusLensMap::create(*infinity, *macro, *im, *mm, *count);
+ 		if (!lens)
+diff --git a/src/libcamera/pipeline/simple/caihong-af/caihong_af_runtime.h b/src/libcamera/pipeline/simple/caihong-af/caihong_af_runtime.h
+index 1111111..2222222 100644
+--- a/src/libcamera/pipeline/simple/caihong-af/caihong_af_runtime.h
++++ b/src/libcamera/pipeline/simple/caihong-af/caihong_af_runtime.h
+@@ -174,9 +174,9 @@ public:
+ 	{
+ 		if (mode_ == Mode::Manual || inFlight_ || cursor_ != plan_.size())
+ 			return std::nullopt;
+-		if (frameDurationNs > std::numeric_limits<uint64_t>::max() / 3)
++		if (frameDurationNs > std::numeric_limits<uint64_t>::max() / 2)
+ 			return std::nullopt;
+-		uint64_t delay = std::max(config_.sampleGuardNs, 3 * frameDurationNs);
++		uint64_t delay = std::max(config_.sampleGuardNs, 2 * frameDurationNs);
+ 		if (sourceNs < lastWrite_ || sourceNs - lastWrite_ < delay)
+ 			return std::nullopt;
+ 		auto a = gate_.observe(session, sequence, sourceNs);
+@@ -252,9 +252,7 @@ public:
+ 		if (sampleCount_ < samples_.size())
+ 			return true;
+ 		sampleCount_ = 0;
+-		auto sorted = samples_;
+-		std::sort(sorted.begin(), sorted.end());
+-		float value = sorted[1];
++		float value = 0.5f * (samples_[0] + samples_[1]);
+ 		if (!search_.sample(logical_, value)) {
+ 			fail();
+ 			return false;
+@@ -337,7 +335,7 @@ private:
+ 	Status status_ = Status::Idle;
+ 	std::vector<FocusWaypoint> plan_;
+ 	size_t cursor_ = 0, sampleCount_ = 0;
+-	std::array<float, 3> samples_{};
++	std::array<float, 2> samples_{};
+ 	std::optional<Write> inFlight_;
+ 	std::optional<FocusSceneSignature> searchSignature_;
+ 	uint64_t generation_ = 0, lastWrite_ = 0, metricCommand_ = 0, ticket_ = 0, searchStarted_ = 0;

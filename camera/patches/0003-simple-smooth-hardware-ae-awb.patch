@@ -21,12 +21,10 @@ grey-world hardware AWB with latency-invariant, exponentially smoothed loops:
   SoftISP tuning YAML colourGains are not calibrated in IFE/BPS base units.
 
 Signed-off-by: Conasg <hello@conasg.com>
----
 diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
-index ebee7a5..0b58f4c 100644
 --- a/src/libcamera/pipeline/simple/simple.cpp
 +++ b/src/libcamera/pipeline/simple/simple.cpp
-@@ -433,7 +433,7 @@ public:
+@@ -433,7 +433,7 @@
  	void resetHardwareAwb();
  	void resetHardwareTintless(const Size &size);
  	void loadHardwareAwbLocus();
@@ -35,13 +33,14 @@ index ebee7a5..0b58f4c 100644
  	int handleFocusControls(Request *request);
  	void updateAutoFocus(Request *request, const ControlList &metadata);
  	int handleFlashControls(Request *request);
-@@ -588,12 +588,21 @@ public:
+@@ -588,12 +588,22 @@
  	int32_t hardwareAeIspGain_ = 1024;
  	bool hardwareAeIspGainSupported_ = true;
  	double hardwareAeLineUs_ = 0.0;
 +	double hardwareAeTargetProduct_ = 0.0;
 +	double hardwareAeLuxEma_ = -1.0;
 +	bool hardwareAeConverged_ = false;
++	bool hardwareAeEverLocked_ = false;
 +	unsigned int hardwareAeOutOfBand_ = 0;
  	HardwareFrameTiming hardwareTiming_;
  	bool hardwareTimingEnabled_ = false;
@@ -57,24 +56,26 @@ index ebee7a5..0b58f4c 100644
  	bool hardwareConverter_ = false;
  	/* caihong: illuminant locus for the hardware AWB, log(R), log(B) gains. */
  	std::vector<std::pair<double, double>> hardwareAwbLocus_;
-@@ -653,7 +662,9 @@ private:
+@@ -653,8 +663,10 @@
  	void conversionOutputDone(FrameBuffer *buffer);
  	int setHardwareAwbControls(int32_t red, int32_t blue);
  	void processHardwareAe(FrameBuffer *buffer);
 -	void processStockAe(double mean);
+-	void processHardwareAwb(FrameBuffer *buffer);
 +	void processStockAe(double linearMean, double observedProduct,
 +			    bool latencyInvariant);
--	void processHardwareAwb(FrameBuffer *buffer);
 +	void processHardwareAwb(FrameBuffer *buffer, double observedRelRed,
 +				double observedRelBlue, bool latencyInvariant);
  	void processHardwareAf(FrameBuffer *buffer, bool currentIq);
  	void processHardwareTintless(FrameBuffer *buffer);
-@@ -2554,11 +2565,19 @@ int SimpleCameraData::handleHardwareControls(const ControlList &c,bool initial)
+ 
+@@ -2554,11 +2566,20 @@
   bool enteredManual=!autoExposure&&!autoGain&&(hardwareAutoExposure_||hardwareAutoGain_||initial);
   if(exposure!=hardwareAeExposure_||gain!=hardwareAeGain_||initial){
    int ret=queueHardwareExposure(exposure,gain,initial);if(ret)return ret;
 +  hardwareAeTargetProduct_=0.0;
 +  hardwareAeConverged_=false;
++  hardwareAeEverLocked_=false;
 +  hardwareAeOutOfBand_=0;
   }
   if(enteredManual&&useConversion_){int ret=setHardwareDigitalGain(1024);if(ret)return ret;}
@@ -89,18 +90,19 @@ index ebee7a5..0b58f4c 100644
   }
   hardwareAutoExposure_=autoExposure;hardwareAutoGain_=autoGain;hardwareAutoWb_=autoWb;
   if(!autoExposure)hardwareManualExposure_=exposure;
-@@ -2738,6 +2757,10 @@ void SimpleCameraData::resetHardwareAe()
+@@ -2738,6 +2759,11 @@
  	hardwareAeExposure_ = controls.get(V4L2_CID_EXPOSURE).get<int32_t>();
  	hardwareAeGain_ = controls.get(V4L2_CID_ANALOGUE_GAIN).get<int32_t>();
  	hardwareAeFramesUntilUpdate_ = 0;
 +	hardwareAeTargetProduct_ = 0.0;
 +	hardwareAeLuxEma_ = -1.0;
 +	hardwareAeConverged_ = false;
++	hardwareAeEverLocked_ = false;
 +	hardwareAeOutOfBand_ = 0;
  
  	IPACameraSensorInfo info;
  	hardwareAeLineUs_ = 0.0;
-@@ -2872,15 +2895,21 @@ void SimpleCameraData::loadHardwareAwbLocus()
+@@ -2872,15 +2898,21 @@
  		<< " (" << curve.size() << " points, reference " << refCt << " K)";
  }
  
@@ -126,7 +128,7 @@ index ebee7a5..0b58f4c 100644
  	double bestDistance = std::numeric_limits<double>::max();
  	double bestR = r;
  	double bestB = b;
-@@ -2903,8 +2932,12 @@ void SimpleCameraData::constrainHardwareAwb(int32_t *red, int32_t *blue) const
+@@ -2903,8 +2935,12 @@
  		}
  	}
  
@@ -141,7 +143,7 @@ index ebee7a5..0b58f4c 100644
  }
  
  void SimpleCameraData::resetHardwareAwb()
-@@ -2916,6 +2949,11 @@ void SimpleCameraData::resetHardwareAwb()
+@@ -2916,6 +2952,11 @@
  
  	hardwareAwbRed_ = kBalanceUnit;
  	hardwareAwbBlue_ = kBalanceUnit;
@@ -153,7 +155,7 @@ index ebee7a5..0b58f4c 100644
  	hardwareAwbFramesUntilUpdate_ = 0;
  	int ret = setHardwareAwbControls(hardwareAwbRed_, hardwareAwbBlue_);
  	if (ret) {
-@@ -2925,35 +2963,75 @@ void SimpleCameraData::resetHardwareAwb()
+@@ -2925,35 +2966,75 @@
  	}
  }
  
@@ -246,7 +248,7 @@ index ebee7a5..0b58f4c 100644
  
  	Request *request = buffer->request();
  	const StreamConfiguration *configuration = nullptr;
-@@ -2983,26 +3061,37 @@ void SimpleCameraData::processHardwareAe(FrameBuffer *buffer)
+@@ -2983,26 +3064,37 @@
  	}
  
  	const Span<uint8_t> &luma = mapped.planes()[0];
@@ -293,7 +295,7 @@ index ebee7a5..0b58f4c 100644
  		return;
  	}
  
-@@ -3012,7 +3101,7 @@ void SimpleCameraData::processHardwareAe(FrameBuffer *buffer)
+@@ -3012,7 +3104,7 @@
  
  	const double signal = std::max(mean - kBlackLevel, 1.0);
  	const double targetSignal = kTargetMean - kBlackLevel;
@@ -302,7 +304,7 @@ index ebee7a5..0b58f4c 100644
  					 1.0 / kMaximumStep, kMaximumStep);
  	const double targetProduct = static_cast<double>(hardwareAeExposure_) *
  				     hardwareAeGain_ * factor;
-@@ -3032,8 +3121,10 @@ void SimpleCameraData::processHardwareAe(FrameBuffer *buffer)
+@@ -3032,8 +3124,10 @@
  					      hardwareAeExposureMin_, hardwareAeExposureMax_);
  	}
  
@@ -315,7 +317,7 @@ index ebee7a5..0b58f4c 100644
  	if (exposure == hardwareAeExposure_ && gain == hardwareAeGain_)
  		return;
  
-@@ -3042,14 +3133,13 @@ void SimpleCameraData::processHardwareAe(FrameBuffer *buffer)
+@@ -3042,14 +3136,13 @@
  }
  
  /*
@@ -336,7 +338,13 @@ index ebee7a5..0b58f4c 100644
  {
  	struct Knee {
  		double gain;
-@@ -3070,31 +3160,30 @@ void SimpleCameraData::processStockAe(double mean)
+@@ -3065,37 +3158,36 @@
+ 		double target;
+ 	};
+ 	static constexpr Zone kZones[] = {
+-		{ 0, 190, 50 }, { 220, 280, 45 }, { 320, 380, 40 }, { 400, 1000, 30 },
++		{ 0, 190, 52 }, { 220, 280, 50 }, { 320, 380, 48 }, { 400, 1000, 44 },
+ 	};
  	/* Stock lux index: log base 1.03 of exposure x gain over ~12 us at 1x (aecWarmStart). */
  	static constexpr double kLuxBase = 1.03;
  	static constexpr double kLuxReferenceUs = 12.13;
@@ -372,7 +380,7 @@ index ebee7a5..0b58f4c 100644
 +				     sensorGain * ispGain;
 +	const double refProduct = (latencyInvariant && observedProduct > 0.0) ?
 +				  observedProduct : actualProduct;
-+
+ 
 +	if (hardwareAeTargetProduct_ <= 0.0)
 +		hardwareAeTargetProduct_ = actualProduct;
 +
@@ -383,10 +391,11 @@ index ebee7a5..0b58f4c 100644
 +	else
 +		hardwareAeLuxEma_ += 0.15 * (instLux - hardwareAeLuxEma_);
 +	const double lux = hardwareAeLuxEma_;
- 
++
  	double target = kZones[std::size(kZones) - 1].target;
  	for (unsigned int i = 0; i < std::size(kZones); ++i) {
-@@ -3112,16 +3201,49 @@ void SimpleCameraData::processStockAe(double mean)
+ 		if (lux <= kZones[i].end) {
+@@ -3112,16 +3204,51 @@
  	}
  	const double targetLinear = target / 255.0;
  
@@ -415,6 +424,7 @@ index ebee7a5..0b58f4c 100644
 +		hardwareAeOutOfBand_ = 0;
 +	} else if (std::abs(logErr) < kExitThreshold) {
 +		hardwareAeConverged_ = true;
++		hardwareAeEverLocked_ = true;
 +		hardwareAeOutOfBand_ = 0;
 +		hardwareAeTargetProduct_ = actualProduct;
  		return;
@@ -423,12 +433,13 @@ index ebee7a5..0b58f4c 100644
 -	const double factor = std::clamp(targetLinear / linear, 1.0 / kMaximumStep, kMaximumStep);
 -	const double want = product * factor;
 +	/*
-+	 * Smooth log-EV glide: 30 Hz micro-steps in adaptive mode (max ~7% /
-+	 * 0.10 EV per frame -> up to ~3 EV/s, imperceptible stepping); wider
-+	 * damped steps in fallback mode where updates are spaced out.
++	 * Smooth log-EV glide: fast initial pull-in before first lock (~5 frames),
++	 * then 30 Hz micro-steps in adaptive mode (max ~7% / 0.10 EV per frame ->
++	 * imperceptible stepping); wider damped steps in fallback mode.
 +	 */
-+	const double damping = latencyInvariant ? 0.16 : 0.35;
-+	const double maxLogStep = latencyInvariant ? 0.07 : 0.22;
++	const bool initialPullIn = !hardwareAeEverLocked_;
++	const double damping = latencyInvariant ? (initialPullIn ? 0.34 : 0.16) : 0.35;
++	const double maxLogStep = latencyInvariant ? (initialPullIn ? 0.20 : 0.07) : 0.22;
 +	const double step = std::clamp(logErr * damping, -maxLogStep, maxLogStep);
 +	const double minProduct = hardwareAeExposureMin_ * hardwareAeLineUs_ *
 +				  (hardwareAeGainMin_ / kUnit);
@@ -441,7 +452,7 @@ index ebee7a5..0b58f4c 100644
  
  	/* Walk the stock exposure table in log(time x gain). */
  	double timeUs = kKnees[std::size(kKnees) - 1].timeUs;
-@@ -3145,15 +3267,19 @@ void SimpleCameraData::processStockAe(double mean)
+@@ -3145,15 +3272,19 @@
  
  	int32_t exposure = std::clamp<int32_t>(std::lround(timeUs / hardwareAeLineUs_),
  					       hardwareAeExposureMin_, hardwareAeExposureMax_);
@@ -465,7 +476,7 @@ index ebee7a5..0b58f4c 100644
  	double newIspGain = std::clamp(gain / (sensorCode / kUnit), 1.0, kMaxIspGain);
  	int32_t ispCode = hardwareAeIspGainSupported_ ? std::lround(newIspGain * kUnit) : 1024;
  
-@@ -3165,13 +3291,21 @@ void SimpleCameraData::processStockAe(double mean)
+@@ -3165,13 +3296,21 @@
  		}
  	}
  
@@ -494,7 +505,9 @@ index ebee7a5..0b58f4c 100644
  	if (ispCode != hardwareAeIspGain_) {
  		ControlList controls;
  		controls.set(V4L2_CID_DIGITAL_GAIN, ispCode);
-@@ -3194,37 +3328,45 @@ void SimpleCameraData::processStockAe(double mean)
+@@ -3192,39 +3331,47 @@
+ 	}
+ }
  
 -void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)
 +void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer,
@@ -558,7 +571,7 @@ index ebee7a5..0b58f4c 100644
  
  	Request *request = buffer->request();
  	const StreamConfiguration *configuration = nullptr;
-@@ -3263,10 +3405,16 @@ void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)
+@@ -3263,10 +3410,16 @@
  
  	const Span<uint8_t> &luma = mapped.planes()[0];
  	const Span<uint8_t> &chroma = mapped.planes()[1];
@@ -579,7 +592,7 @@ index ebee7a5..0b58f4c 100644
  	unsigned int samples = 0;
  	const unsigned int chromaWidth = width / 2;
  	const unsigned int chromaHeight = height / 2;
-@@ -3283,60 +3431,123 @@ void SimpleCameraData::processHardwareAwb(FrameBuffer *buffer)
+@@ -3283,61 +3436,124 @@
  			if (yValue < kLumaMinimum || yValue > kLumaMaximum)
  				continue;
  
@@ -681,15 +694,15 @@ index ebee7a5..0b58f4c 100644
 +	double logDesiredRed = std::log(neutralRed * redTarget);
 +	double logDesiredBlue = std::log(neutralBlue * blueTarget);
 +	constrainHardwareAwb(&logDesiredRed, &logDesiredBlue);
-+
-+	const double minLog = std::log(kBalanceMinimum / kBalanceUnit);
-+	const double maxLog = std::log(kBalanceMaximum / kBalanceUnit);
-+	logDesiredRed = std::clamp(logDesiredRed, minLog, maxLog);
-+	logDesiredBlue = std::clamp(logDesiredBlue, minLog, maxLog);
  
 -	const double redError = green * redTarget / red - 1.0;
 -	const double blueError = green * blueTarget / blue - 1.0;
 -	if (std::abs(redError) <= kDeadband && std::abs(blueError) <= kDeadband)
++	const double minLog = std::log(kBalanceMinimum / kBalanceUnit);
++	const double maxLog = std::log(kBalanceMaximum / kBalanceUnit);
++	logDesiredRed = std::clamp(logDesiredRed, minLog, maxLog);
++	logDesiredBlue = std::clamp(logDesiredBlue, minLog, maxLog);
++
 +	const double errRed = logDesiredRed - hardwareAwbLogRed_;
 +	const double errBlue = logDesiredBlue - hardwareAwbLogBlue_;
 +	const double maxErr = std::max(std::abs(errRed), std::abs(errBlue));
@@ -714,15 +727,6 @@ index ebee7a5..0b58f4c 100644
 +		hardwareAwbOutOfBand_ = 0;
  		return;
 +	}
-+
-+	const bool initialPullIn = !hardwareAwbEverLocked_;
-+	const double damping = latencyInvariant ? (initialPullIn ? 0.25 : 0.10) : 0.20;
-+	const double maxLogStep = latencyInvariant ? (initialPullIn ? 0.10 : 0.025) : 0.06;
-+	hardwareAwbLogRed_ += std::clamp(errRed * damping, -maxLogStep, maxLogStep);
-+	hardwareAwbLogBlue_ += std::clamp(errBlue * damping, -maxLogStep, maxLogStep);
-+	constrainHardwareAwb(&hardwareAwbLogRed_, &hardwareAwbLogBlue_);
-+	hardwareAwbLogRed_ = std::clamp(hardwareAwbLogRed_, minLog, maxLog);
-+	hardwareAwbLogBlue_ = std::clamp(hardwareAwbLogBlue_, minLog, maxLog);
  
 -	const double redStep = std::clamp(1.0 + redError * kAdaptation,
 -					  kMinimumStep, kMaximumStep);
@@ -733,16 +737,26 @@ index ebee7a5..0b58f4c 100644
 -	constrainHardwareAwb(&nextRed, &nextBlue);
 -	nextRed = std::clamp<int32_t>(nextRed, kBalanceMinimum, kBalanceMaximum);
 -	nextBlue = std::clamp<int32_t>(nextBlue, kBalanceMinimum, kBalanceMaximum);
++	const bool initialPullIn = !hardwareAwbEverLocked_;
++	const double damping = latencyInvariant ? (initialPullIn ? 0.48 : 0.10) : 0.20;
++	const double maxLogStep = latencyInvariant ? (initialPullIn ? 0.24 : 0.025) : 0.06;
++	hardwareAwbLogRed_ += std::clamp(errRed * damping, -maxLogStep, maxLogStep);
++	hardwareAwbLogBlue_ += std::clamp(errBlue * damping, -maxLogStep, maxLogStep);
++	constrainHardwareAwb(&hardwareAwbLogRed_, &hardwareAwbLogBlue_);
++	hardwareAwbLogRed_ = std::clamp(hardwareAwbLogRed_, minLog, maxLog);
++	hardwareAwbLogBlue_ = std::clamp(hardwareAwbLogBlue_, minLog, maxLog);
+ 
 +	const int32_t nextRed = std::clamp<int32_t>(
 +		std::lround(kBalanceUnit * std::exp(hardwareAwbLogRed_)),
 +		kBalanceMinimum, kBalanceMaximum);
 +	const int32_t nextBlue = std::clamp<int32_t>(
 +		std::lround(kBalanceUnit * std::exp(hardwareAwbLogBlue_)),
 +		kBalanceMinimum, kBalanceMaximum);
- 
++
  	if (nextRed == hardwareAwbRed_ && nextBlue == hardwareAwbBlue_)
  		return;
-@@ -3824,14 +4035,34 @@ void SimpleCameraData::conversionOutputDone(FrameBuffer *buffer)
+ 
+@@ -3824,18 +4040,38 @@
    ipeAnrInFlight_.erase(request->sequence());
   }
  	const auto start = utils::clock::now();
@@ -784,3 +798,8 @@ index ebee7a5..0b58f4c 100644
   if(bpsObserved!=bpsApplied_.end())bpsApplied_.erase(bpsObserved);
   if(observed!=ifeApplied_.end())ifeApplied_.erase(observed);
  	const auto awb = utils::clock::now();
+-	processHardwareAf(buffer, current && bpsCurrent);
++	processHardwareAf(buffer, canSample3a);
+ 	const auto af = utils::clock::now();
+ 	if(!bpsAdaptive_||bpsCurrent)processHardwareTintless(buffer);
+ 	const auto tintless = utils::clock::now();

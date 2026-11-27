@@ -9,7 +9,7 @@ set -euo pipefail
 
 OSILVFE_COMMIT=66fe661
 OSILVFE_SHA256=be67a2c5b5f78c42edd1642313af3baabca2ab629cfad615b6740d5cdc35a744
-PKG_VERSION=${PKG_VERSION:-0.3-2}
+PKG_VERSION=${PKG_VERSION:-0.3-3}
 
 if [ "${1:-}" != --inside ]; then
   ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,6 +52,7 @@ tar -xzf "$TARBALL" -C "$WORK/src" --strip-components=1
 patch -d "$WORK/src" -p1 < /repo/camera/libcamera-caihong.patch
 patch -d "$WORK/src" -p1 < /repo/camera/patches/0002-af-profile-optional-unit-guards.patch
 patch -d "$WORK/src" -p1 < /repo/camera/patches/0003-simple-smooth-hardware-ae-awb.patch
+patch -d "$WORK/src" -p1 < /repo/camera/patches/0004-af-responsive-vcm-and-search.patch
 
 meson setup "$WORK/build" "$WORK/src" \
   --prefix=/opt/caihong-camera \

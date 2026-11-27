@@ -7,39 +7,39 @@
   "infinity_margin": -0.33,
   "macro_margin": 0.33,
   "logical_steps": 360,
-  "coarse_drop_ratio": 0.98,
+  "coarse_drop_ratio": 0.94,
   "minimum_prominence": 0.05,
-  "verification_ratio": 0.9,
+  "verification_ratio": 0.85,
   "contrast_change": 0.15,
-  "appearance_change": 0.1,
-  "exposure_change": 0.05,
-  "comparison_exposure_change": 0.2,
-  "luma_change": 0.1,
-  "stable_frames": 5,
-  "cooldown_frames": 30,
-  "max_dac_step": 12,
-  "write_interval_us": 34000,
-  "minimum_guard_us": 100000,
-  "search_timeout_ms": 20000,
+  "appearance_change": 0.15,
+  "exposure_change": 0.12,
+  "comparison_exposure_change": 0.35,
+  "luma_change": 0.18,
+  "stable_frames": 2,
+  "cooldown_frames": 25,
+  "max_dac_step": 48,
+  "write_interval_us": 12000,
+  "minimum_guard_us": 50000,
+  "search_timeout_ms": 15000,
   "default_continuous": true,
   "photo": {
     "thresholds": [270, 260, 188, 136],
-    "coarse": [12, 12, 13, 13, 15],
-    "fine": [4, 5, 5, 6, 13]
+    "coarse": [18, 20, 22, 24, 28],
+    "fine": [6, 7, 8, 10, 13]
   },
   "photo_broad": {
     "thresholds": [270, 260, 188, 136],
-    "coarse": [28, 34, 41, 49, 59],
+    "coarse": [30, 34, 41, 49, 59],
     "fine": [9, 11, 13, 16, 19]
   },
   "video": {
     "thresholds": [270, 260, 188, 136],
-    "coarse": [9, 10, 11, 13, 15],
-    "fine": [4, 5, 5, 10, 12]
+    "coarse": [18, 20, 22, 24, 28],
+    "fine": [6, 7, 8, 10, 12]
   },
   "video_broad": {
     "thresholds": [270, 260, 188, 136],
-    "coarse": [17, 18, 19, 20, 23],
-    "fine": [4, 5, 6, 11, 13]
+    "coarse": [28, 30, 34, 38, 42],
+    "fine": [7, 8, 9, 11, 13]
   }
 }
