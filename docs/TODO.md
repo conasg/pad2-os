@@ -164,11 +164,63 @@ objection until clean:
         (`Internal Microphones`, 48 kHz stereo); live-verified over PipeWire with
         simultaneous speaker playback, clean `0/0` idle LPASS clock counts, and
         post-`s2idle` capture recovery.
-- [ ] **Fast charging (PPS via SC8547A/SC8547) + battery care** — `charge_control_end_threshold`
-      in GNOME + skin-thermal charge-current steps.
-- [ ] **Polish**: touch palm rejection (`MT_TOOL_PALM`), rotation-aware speaker L/R
-      swap, detached BT keyboard + folded `SW_TABLET_MODE`, userspace RTC offset
-      persistence, GNOME Shell "Restart into OxygenOS" power-menu action.
-- [ ] **Deferred (no hardware available)**:
-      - External displays (USB-C DisplayPort Alt Mode / WCD939x USB-SS & SBU mux) — no external screen available to test.
-      - OnePlus Stylo 2 input/charging/BLE — no pen hardware available to test.
+### Daily-Use Hardware & Accessories
+- [ ] **Smart Keyboard Bluetooth auto-pair + `SW_TABLET_MODE`**:
+      - Expose the keyboard's BT MAC (`bdaddr` sysfs) from `oneplus-pogo-kbd.c` +
+        a BlueZ auto-pair helper so detaching seamlessly continues over Bluetooth.
+      - Emit `SW_TABLET_MODE` when detached (and if folded behind, when reported
+        by the MCU) so GNOME auto-shows/hides the on-screen keyboard.
+- [ ] **USB-C Host / OTG dual-role switching**:
+      - Cleanly switch DWC3 + UCSI between USB gadget (`device`) and USB host
+        mode so flash drives, hubs, DACs, keyboards, and Ethernet adapters work
+        plug-and-play without manual intervention.
+- [ ] **Touchscreen feel & input polish**:
+      - Palm rejection (`MT_TOOL_PALM`) + edge-grip handling in `novatek_nt36532_ts.c`.
+      - Charger-noise mode notification on power-supply change (prevents ghost touches
+        while plugged in).
+      - Fix hovering cursor left after touch/wake in GNOME/Wayland (also prevents
+        full-screen video controls staying visible and holding refresh rate at 120 Hz).
+- [ ] **Audio & call polish**:
+      - Rotation-aware speaker L/R channel swap (`CAIHONG_ROTATION` DSP param at
+        180°/270° driven by orientation).
+      - USB-C analog headset support (`wcd939x` USB-SS I2C mux `@0x0e` + MBHC +
+        `RX_CODEC_DMA_RX_0` headphone output / `AMIC2` headset mic).
+      - Optional PipeWire echo-cancel / WebRTC noise-suppression profile for calls.
+- [ ] **Battery care & PPS fast charging** *(requires explicit owner approval under `docs/SAFETY.md`)*:
+      - `charge_control_end_threshold` in `qcom_battmgr` for GNOME's native
+        "Preserve Battery Health" (80% limit) toggle.
+      - PPS fast charging via SC8547A/SC8547 charge pumps + skin-thermal
+        charge-current throttling steps.
+
+### Standby Power, Reliability & Performance
+- [ ] **Deep SoC sleep (`RPMh CXSD / AOSD`) + long-sleep watchdog audit**:
+      - Verify unplugged `s2idle` enters `CXSD`/`AOSD` in `/sys/kernel/debug/qcom_stats`
+        and confirm the Gunyah watchdog is safely petted across multi-hour sleeps.
+- [ ] **Userspace RTC offset persistence**:
+      - Save/restore clock offset in userspace (keeping PMK8550 RTC strictly
+        read-only per `docs/SAFETY.md`) so offline boot time stays accurate.
+- [ ] **Hardware video decode in browsers**:
+      - Wire Iris VPU33 (V4L2 stateful decode, ~850 fps 1080p) into browser
+        playback (Chromium V4L2 / Firefox VA-API bridge) so streaming avoids CPU decode.
+- [ ] **Performance & hardware finishing**:
+      - Adreno 750 top speed-bin (`opp-supported-hw`: 903 MHz vs current 834 MHz).
+      - UFS MCQ + WriteBooster for faster storage I/O.
+      - Panel ESD recovery (`gpio86`/`gpio43` error-flag IRQ instead of `te-gpios`).
+      - PM8550/PM8550B BCL (brown-out current limiting) thermal/mitigation zones.
+      - Rear camera flash / torch: wire both PM8550 LED sources (`led-sources = <1>, <2>`).
+
+### Desktop, Boot & Upstream Polish
+- [ ] **GNOME Shell "Restart into OxygenOS" power-menu action** (one-shot reboot
+      via `caihong-boot`).
+- [ ] **Drop bringup kernel cmdline crutches** (`uefi/menu/linux-cmdline.txt`):
+      - Audit removing `clk_ignore_unused` and `fw_devlink=permissive`.
+      - Move `qcom_camss.*` / `sc820cs` / `sc1320cs` module defaults cleanly into
+        driver defaults or `modprobe.d`.
+- [ ] **Cleanup & docs refresh**:
+      - Evolve `tablet-settings` (retire anything GNOME Settings handles natively).
+      - Refresh older bringup rows in `docs/HARDWARE.md` (Bluetooth, lid switch,
+        local install, cameras, sensors, etc.) so it matches live reality.
+
+### Deferred (no hardware available)
+- [ ] **External displays (USB-C DisplayPort Alt Mode)** — no external display available to test.
+- [ ] **OnePlus Stylo 2 input / wireless charging / BLE** — no stylus hardware available to test.
