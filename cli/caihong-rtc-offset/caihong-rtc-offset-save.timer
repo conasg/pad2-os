@@ -1,0 +1,10 @@
+[Unit]
+Description=Persist OnePlus Pad 2 RTC offset when clock is synchronized
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,9 +1,10 @@
 # Hardware and feature matrix
 
-Current status snapshot: **November 27, 2026** — running mainline `pad2-linux`
-`7.3.0-caihong` (`aa2fdb80c`) with trimmed `caihong_defconfig`, GNOME 48 Trixie
+Current status snapshot: **November 29, 2026** — running mainline `pad2-linux`
+`7.3.0-caihong` (`a000f6e0c`) with trimmed `caihong_defconfig`, GNOME 48 Trixie
 `.deb` packages, UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403` SMBIOS),
-UKI `kernel-install` updates, WCD939x stereo built-in microphones over SoundWire,
+UKI `kernel-install` updates, WCD939x stereo built-in microphones, rotation-aware
+speaker L/R swap, userspace RTC offset persistence, pogo keyboard BT MAC/handoff,
 and `caihong-camera 0.4-1` (app-agnostic hardware IFE/IPE/BPS ISP + smooth AE/AWB).
 
 Everything the OnePlus Pad 2 (caihong, OPD2403EEA, project 23978), its accessories and
@@ -52,7 +53,7 @@ which means every row should end at "works" or at "not fitted".
 | RNG | TRNG + SMCCC TRNG | works | – | – |
 | Inline crypto | UFS ICE v4, HWKM v2 | works (raw keys) | fscrypt/LUKS inline for the install; HWKM wrapped keys optional | P2 |
 | QCE crypto engine | `crypto@1dfa000` | masked | none (CPU crypto extensions are faster) | – |
-| RTC | PMK8550, read-only from Linux (SAFETY rule) | partial: reads 1970 + offset, so time is lost without network | keep the offset in userspace (as stock: `qcom,rtc` offset / a saved time file, `systemd-timesyncd` clock file) | P2 |
+| RTC | PMK8550, read-only from Linux (SAFETY rule) | **works** (2026-11-29): `caihong-rtc-offset` reads `/sys/class/rtc/rtc0/since_epoch` read-only and persists the UTC offset in `/var/lib/caihong-rtc/offset`, restoring accurate offline boot time before `time-sync.target` | – | – |
 | Storage | SK hynix UFS 3.1 (2 lanes, HS-G4), 6 LUNs | works (HS-G2 at idle with scaling) | MCQ regs in DT, WriteBooster; **never** the stock UFS firmware updater, never RPMB | P2 |
 | microSD | **none** | disabled (patch 1059, untested) | – | – |
 | RAM | 12 GB LPDDR5X | works (10.65 GB visible) | check the reserved-memory carve-outs for unused vendor regions | P3 |
@@ -96,7 +97,7 @@ which means every row should end at "works" or at "not fitted".
 | Smart Keyboard (OPK2402) when attached | MCU on a half-duplex UART, QUP1 SE7 `a9c000`, 921600 8N1; TX gpio62, RX gpio63, TX-enable gpio14, wake gpio137, power gpio100 | **works** (2026-10-26, RAM-tested): patches 1079-1082, `oneplus-pogo-kbd` serdev driver; keys, touchpad, attach/detach cycles (owner); firmware KA026_A_1.5.7 | DT UART + serdev driver from the reverse-engineered protocol (backup `work/PROTOCOL.md`, stock driver source in `work/pogo_keyboard/`); attach detection on the RX line + heartbeat; keys including OnePlus Fn keys (0x280+) mapped to standard codes + hwdb; touchpad 5-finger MT with buttons (libinput); wake from the keyboard; screen state sent to the keyboard. Nothing in any other port | P1 |
 | Keyboard CapsLock LED | via the protocol (only LED; no backlight) | **works** | LED class device | P1 |
 | Keyboard battery | 205 mAh, level in the protocol | **reads** (`pogo-keyboard-battery`, 100 %) | power supply (GNOME shows it) | P2 |
-| Keyboard detached (Bluetooth) | the heartbeat carries the keyboard's BT MAC; reviews say it works over BT up to 10 m | untested | pair over BT; auto-pair from the MAC received over pogo | P2 |
+| Keyboard detached (Bluetooth) | the heartbeat carries the keyboard's BT MAC (`%pMR`, verified `7c:6c:f0:c8:cc:f7`) | **integrated** (2026-11-29): `oneplus-pogo-kbd` exposes `attached`/`bdaddr`/`firmware_version` sysfs + `KOBJ_CHANGE` uevent; `caihong-pogo-bt` caches MAC on attach (disconnecting BT to avoid double input) and auto-pairs/connects on detach | physical detach test over Bluetooth | P2 |
 | Keyboard NFC area | reportedly at the bottom right of the keyboard (owner, unverified); protocol NFC subcommands (0x06/0x07); the tablet's `sn-nci` node looks like a leftover | missing | low value (phone tap-to-share). Verify under Android first | P3 |
 | Keyboard folded behind / tablet mode | not documented | unknown | find out whether the keyboard reports it (SW_TABLET_MODE -> GNOME on-screen keyboard) | P2 |
 | Keyboard/touchpad firmware update | code exists in stock (`pogo_ota.c`), not configured on caihong | – | **do not port** (brick risk for the accessory) | – |
@@ -118,7 +119,7 @@ which means every row should end at "works" or at "not fitted".
 |---|---|---|---|---|
 | Speakers | 6x Awinic AW88261 on TDM (2 woofers + 4 full-range), no DSP in the amps | **works** (2026-10-24): skrimix's stack (1012-1020), this unit's calibration; owner: both sides clean, volume control fine, sensible maximum; music in Firefox fine | rotation-aware channel swap with the sensors (§5) | – |
 | Speaker protection | stock: ADSP speaker protection with VI feedback | integrated, untested: the stock ADSP protection graph with factory RE for amps 0-3 (none exists for 5/6: ipeak and gain floor only); -30 dB default sink volume, no hard cap | test | P1 |
-| Rotation-aware channels | stock swaps channels at 180/270° | missing | with the sensors (§5) | P2 |
+| Rotation-aware channels | stock swaps channels at 180/270° | **works** (2026-11-29): `Speaker Channel Swap Switch` in `caihong.c` (`CAIHONG_ROTATION` `0x10013d2e`) driven by `caihong-speaker-rotation` over `iio-sensor-proxy` D-Bus (releasing accelerometer across `s2idle`) | – | – |
 | Microphones | **2 analog mics** on the WCD939x codec (AMIC1/AMIC3); no DMICs | **works** (2026-11-27): WCD939x on `swr1`/`swr2` (`<&swr2 1>`), `TX_CODEC_DMA_TX_3` AudioReach topology, UCM2 (`Internal Microphones`, 48 kHz stereo over PipeWire), simultaneous speaker playback, `0/0` idle LPASS clocks, and `s2idle` resume verified | optional PipeWire echo-cancel / WebRTC profile for calls | – |
 | Noise suppression / echo cancel | stock: ADSP Fluence | – | PipeWire echo-cancel / WebRTC for calls | P2 |
 | USB-C headset (analog) | WCD939x USB-SS switch (i2c 0x0e) + MBHC; no 3.5 mm jack | missing | USB-SS mux in the DT (same node as for DP) + codec headphone path | P2 |

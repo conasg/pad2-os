@@ -1,0 +1,6 @@
+[Unit]
+Description=Periodically persist NTP-synced RTC offset for OnePlus Pad 2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/caihong-rtc-offset save-if-synced

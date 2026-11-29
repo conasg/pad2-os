@@ -1,0 +1,8 @@
+[Unit]
+Description=OnePlus Pad 2 Smart Keyboard Bluetooth handoff and auto-pair
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/caihong-pogo-bt

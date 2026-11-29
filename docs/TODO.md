@@ -165,11 +165,15 @@ objection until clean:
         simultaneous speaker playback, clean `0/0` idle LPASS clock counts, and
         post-`s2idle` capture recovery.
 ### Daily-Use Hardware & Accessories
-- [ ] **Smart Keyboard Bluetooth auto-pair + `SW_TABLET_MODE`**:
-      - Expose the keyboard's BT MAC (`bdaddr` sysfs) from `oneplus-pogo-kbd.c` +
-        a BlueZ auto-pair helper so detaching seamlessly continues over Bluetooth.
-      - Emit `SW_TABLET_MODE` when detached (and if folded behind, when reported
-        by the MCU) so GNOME auto-shows/hides the on-screen keyboard.
+- [x] **Smart Keyboard Bluetooth auto-pair + `SW_TABLET_MODE`** (2026-11-29):
+      - Kernel (`a000f6e0c`): `oneplus-pogo-kbd` exposes read-only `attached`,
+        `bdaddr` (HCI LSB-first `%pMR`, verified `7c:6c:f0:c8:cc:f7`), and
+        `firmware_version` (`KA026_A_1.5.7`) sysfs attributes + `KOBJ_CHANGE`
+        uevents on attach/detach (`SW_TABLET_MODE` already wired).
+      - Userspace: `cli/caihong-pogo-bt` + `90-caihong-pogo-bt.rules` caches
+        `bdaddr` on attach (and disconnects BT to avoid duplicate input) and
+        auto-pairs/connects on detach (ready for physical detach test; folded-behind
+        detection still open pending hardware test).
 - [ ] **USB-C Host / OTG dual-role switching**:
       - Cleanly switch DWC3 + UCSI between USB gadget (`device`) and USB host
         mode so flash drives, hubs, DACs, keyboards, and Ethernet adapters work
@@ -181,11 +185,13 @@ objection until clean:
       - Fix hovering cursor left after touch/wake in GNOME/Wayland (also prevents
         full-screen video controls staying visible and holding refresh rate at 120 Hz).
 - [ ] **Audio & call polish**:
-      - Rotation-aware speaker L/R channel swap (`CAIHONG_ROTATION` DSP param at
-        180°/270° driven by orientation).
-      - USB-C analog headset support (`wcd939x` USB-SS I2C mux `@0x0e` + MBHC +
+      - [x] **Rotation-aware speaker L/R channel swap** (2026-11-29): `caihong.c`
+        (`46539a33e`) exposes `Speaker Channel Swap Switch` backed by ADSP
+        `CAIHONG_ROTATION` (`0x10013d2e`, `0` vs `2`); `cli/caihong-speaker-rotation`
+        watches `iio-sensor-proxy` D-Bus (releasing accelerometer across `s2idle`).
+      - [ ] USB-C analog headset support (`wcd939x` USB-SS I2C mux `@0x0e` + MBHC +
         `RX_CODEC_DMA_RX_0` headphone output / `AMIC2` headset mic).
-      - Optional PipeWire echo-cancel / WebRTC noise-suppression profile for calls.
+      - [ ] Optional PipeWire echo-cancel / WebRTC noise-suppression profile for calls.
 - [ ] **Battery care & PPS fast charging** *(requires explicit owner approval under `docs/SAFETY.md`)*:
       - `charge_control_end_threshold` in `qcom_battmgr` for GNOME's native
         "Preserve Battery Health" (80% limit) toggle.
@@ -196,9 +202,11 @@ objection until clean:
 - [ ] **Deep SoC sleep (`RPMh CXSD / AOSD`) + long-sleep watchdog audit**:
       - Verify unplugged `s2idle` enters `CXSD`/`AOSD` in `/sys/kernel/debug/qcom_stats`
         and confirm the Gunyah watchdog is safely petted across multi-hour sleeps.
-- [ ] **Userspace RTC offset persistence**:
-      - Save/restore clock offset in userspace (keeping PMK8550 RTC strictly
-        read-only per `docs/SAFETY.md`) so offline boot time stays accurate.
+- [x] **Userspace RTC offset persistence** (2026-11-29):
+      - `cli/caihong-rtc-offset` + `caihong-rtc-offset.service` / `caihong-rtc-offset-save.timer`
+        reads `/sys/class/rtc/rtc0/since_epoch` strictly read-only (per `docs/SAFETY.md`),
+        persists the UTC delta in `/var/lib/caihong-rtc/offset`, and restores offline
+        boot time cleanly before `time-sync.target`.
 - [ ] **Hardware video decode in browsers**:
       - Wire Iris VPU33 (V4L2 stateful decode, ~850 fps 1080p) into browser
         playback (Chromium V4L2 / Firefox VA-API bridge) so streaming avoids CPU decode.

@@ -1,0 +1,2 @@
+# Trigger Bluetooth MAC cache / handoff when the OnePlus Pad 2 pogo keyboard attaches or detaches.
+ACTION=="add|change", SUBSYSTEM=="serial", DRIVER=="oneplus-pogo-kbd", TAG+="systemd", ENV{SYSTEMD_WANTS}+="caihong-pogo-bt.service"

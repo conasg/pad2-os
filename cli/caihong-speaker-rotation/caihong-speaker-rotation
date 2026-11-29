@@ -1,0 +1,163 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Sync OnePlus Pad 2 speaker L/R channel swap with tablet orientation.
+
+Watches iio-sensor-proxy over system D-Bus and toggles the ALSA mixer control
+'Speaker Channel Swap Switch' (0 = normal for 0°/90°, 1 = swapped for 180°/270°),
+matching OxygenOS smartpa_rotation_cmd_mapping. Releases the accelerometer
+claim across system sleep to avoid unnecessary wakeups during s2idle.
+"""
+
+import logging
+import signal
+import subprocess
+import sys
+
+from gi.repository import Gio, GLib
+
+CARD = "OnePlusPad2"
+CONTROL = "name='Speaker Channel Swap Switch'"
+SENSOR_BUS = "net.hadess.SensorProxy"
+SENSOR_PATH = "/net/hadess/SensorProxy"
+SENSOR_IFACE = "net.hadess.SensorProxy"
+LOGIN_BUS = "org.freedesktop.login1"
+LOGIN_PATH = "/org/freedesktop/login1"
+LOGIN_IFACE = "org.freedesktop.login1.Manager"
+
+SWAP_MAP = {
+    "normal": 0,
+    "left-up": 0,
+    "bottom-up": 1,
+    "right-up": 1,
+}
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+log = logging.getLogger("caihong-speaker-rotation")
+
+
+class SpeakerRotationDaemon:
+    def __init__(self, loop: GLib.MainLoop) -> None:
+        self.loop = loop
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        self.proxy = None
+        self.claimed = False
+        self.sleeping = False
+        self.last_swap = None
+
+        self.login_sub = self.bus.signal_subscribe(
+            LOGIN_BUS,
+            LOGIN_IFACE,
+            "PrepareForSleep",
+            LOGIN_PATH,
+            None,
+            Gio.DBusSignalFlags.NONE,
+            self._on_prepare_for_sleep,
+        )
+        self.watch_id = Gio.bus_watch_name_on_connection(
+            self.bus,
+            SENSOR_BUS,
+            Gio.BusNameWatcherFlags.NONE,
+            self._on_sensor_appeared,
+            self._on_sensor_vanished,
+        )
+
+    def _apply_orientation(self, orientation: str) -> None:
+        swap = SWAP_MAP.get(orientation)
+        if swap is None or swap == self.last_swap:
+            return
+        res = subprocess.run(
+            ["amixer", "-q", "-c", CARD, "cset", CONTROL, str(swap)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            log.warning("amixer failed for orientation %s: %s", orientation, res.stderr.strip())
+            return
+        self.last_swap = swap
+        log.info("orientation=%s -> speaker channel swap=%d", orientation, swap)
+
+    def _claim(self) -> None:
+        if self.proxy is None or self.claimed or self.sleeping:
+            return
+        try:
+            self.proxy.call_sync("ClaimAccelerometer", None, Gio.DBusCallFlags.NONE, 5000, None)
+            self.claimed = True
+            prop = self.proxy.get_cached_property("AccelerometerOrientation")
+            if prop is not None:
+                self._apply_orientation(prop.get_string())
+        except GLib.Error as err:
+            log.warning("ClaimAccelerometer failed: %s", err.message)
+
+    def _release(self) -> None:
+        if self.proxy is None or not self.claimed:
+            return
+        try:
+            self.proxy.call_sync("ReleaseAccelerometer", None, Gio.DBusCallFlags.NONE, 2000, None)
+        except GLib.Error:
+            pass
+        self.claimed = False
+
+    def _on_sensor_appeared(self, _conn, _name, _owner) -> None:
+        try:
+            self.proxy = Gio.DBusProxy.new_sync(
+                self.bus,
+                Gio.DBusProxyFlags.NONE,
+                None,
+                SENSOR_BUS,
+                SENSOR_PATH,
+                SENSOR_IFACE,
+                None,
+            )
+            self.proxy.connect("g-properties-changed", self._on_props_changed)
+            self._claim()
+        except GLib.Error as err:
+            log.warning("failed to bind SensorProxy: %s", err.message)
+
+    def _on_sensor_vanished(self, _conn, _name) -> None:
+        self.claimed = False
+        self.proxy = None
+
+    def _on_props_changed(self, _proxy, changed, _invalidated) -> None:
+        if self.sleeping:
+            return
+        val = changed.lookup_value("AccelerometerOrientation", GLib.VariantType.new("s"))
+        if val is not None:
+            self._apply_orientation(val.get_string())
+
+    def _on_prepare_for_sleep(self, _conn, _sender, _path, _iface, _signal, params) -> None:
+        going_to_sleep = bool(params.unpack()[0])
+        self.sleeping = going_to_sleep
+        if going_to_sleep:
+            self._release()
+        else:
+            self._claim()
+
+    def shutdown(self) -> None:
+        self._release()
+        if self.watch_id:
+            Gio.bus_unwatch_name(self.watch_id)
+            self.watch_id = 0
+        if self.login_sub:
+            self.bus.signal_unsubscribe(self.login_sub)
+            self.login_sub = 0
+
+
+def main() -> int:
+    loop = GLib.MainLoop()
+    daemon = SpeakerRotationDaemon(loop)
+
+    def handle_signal(_signum, _frame):
+        loop.quit()
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+    try:
+        loop.run()
+    finally:
+        daemon.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

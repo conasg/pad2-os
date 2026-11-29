@@ -103,9 +103,23 @@ install -D -m 755 "$SRC/cli/caihong-shell-back/caihong-shell-back" "$R/usr/libex
 install -D -m 644 "$SRC/cli/caihong-shell-back/caihong-shell-back.service" "$R/etc/systemd/system/caihong-shell-back.service"
 chroot "$R" systemctl enable caihong-shell-back.service >/dev/null 2>&1
 
+install -D -m 755 "$SRC/cli/caihong-speaker-rotation/caihong-speaker-rotation" "$R/usr/libexec/caihong-speaker-rotation"
+install -D -m 644 "$SRC/cli/caihong-speaker-rotation/caihong-speaker-rotation.service" "$R/etc/systemd/system/caihong-speaker-rotation.service"
+chroot "$R" systemctl enable caihong-speaker-rotation.service >/dev/null 2>&1
+
+install -D -m 755 "$SRC/cli/caihong-rtc-offset/caihong-rtc-offset" "$R/usr/libexec/caihong-rtc-offset"
+install -D -m 644 "$SRC/cli/caihong-rtc-offset/caihong-rtc-offset.service" "$R/etc/systemd/system/caihong-rtc-offset.service"
+install -D -m 644 "$SRC/cli/caihong-rtc-offset/caihong-rtc-offset-save.service" "$R/etc/systemd/system/caihong-rtc-offset-save.service"
+install -D -m 644 "$SRC/cli/caihong-rtc-offset/caihong-rtc-offset-save.timer" "$R/etc/systemd/system/caihong-rtc-offset-save.timer"
+chroot "$R" systemctl enable caihong-rtc-offset.service caihong-rtc-offset-save.timer >/dev/null 2>&1
+
 gcc -static -O2 -Wall -Wextra -Werror -o "$R/usr/local/sbin/caihong-powerkey" "$SRC/cli/caihong-powerkey/caihong-powerkey.c"
 install -D -m 644 "$SRC/cli/caihong-powerkey/caihong-powerkey.service" "$R/etc/systemd/system/caihong-powerkey.service"
 chroot "$R" systemctl enable caihong-powerkey.service >/dev/null 2>&1
+
+install -D -m 755 "$SRC/cli/caihong-pogo-bt/caihong-pogo-bt" "$R/usr/libexec/caihong-pogo-bt"
+install -D -m 644 "$SRC/cli/caihong-pogo-bt/caihong-pogo-bt.service" "$R/etc/systemd/system/caihong-pogo-bt.service"
+install -D -m 644 "$SRC/rootfs/udev/90-caihong-pogo-bt.rules" "$R/etc/udev/rules.d/90-caihong-pogo-bt.rules"
 
 # Internal storage protection (SAFETY.md) & USB runtime PM
 install -D -m 644 "$SRC/rootfs/udev/70-caihong-ufs.rules" "$R/etc/udev/rules.d/70-caihong-ufs.rules"

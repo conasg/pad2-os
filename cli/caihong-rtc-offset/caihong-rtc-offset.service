@@ -1,0 +1,15 @@
+[Unit]
+Description=OnePlus Pad 2 userspace RTC offset persistence
+DefaultDependencies=no
+After=local-fs.target
+Before=time-sync.target systemd-timesyncd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/caihong-rtc-offset restore
+ExecStop=/usr/libexec/caihong-rtc-offset save
+
+[Install]
+WantedBy=sysinit.target

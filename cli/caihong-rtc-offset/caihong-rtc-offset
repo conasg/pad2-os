@@ -1,0 +1,149 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Userspace RTC offset persistence for OnePlus Pad 2.
+
+Per docs/SAFETY.md, the PMK8550 RTC (/dev/rtc0) is strictly read-only from
+Linux because Qualcomm firmware stores its own offset separately. This helper
+reads /sys/class/rtc/rtc0/since_epoch (read-only) and persists the delta to
+UTC in /var/lib/caihong-rtc/offset so offline boots recover accurate time.
+"""
+
+import ctypes
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+RTC_EPOCH_PATH = Path("/sys/class/rtc/rtc0/since_epoch")
+STATE_DIR = Path("/var/lib/caihong-rtc")
+OFFSET_PATH = STATE_DIR / "offset"
+
+MIN_VALID_UTC = 1704067200  # 2024-01-01T00:00:00Z
+MAX_VALID_UTC = 4102444800  # 2100-01-01T00:00:00Z
+MIN_WRITE_DELTA_SEC = 2
+
+# Linux <sys/timex.h> STA_UNSYNC
+STA_UNSYNC = 0x0040
+
+
+class Timex(ctypes.Structure):
+    _fields_ = [
+        ("modes", ctypes.c_uint),
+        ("offset", ctypes.c_long),
+        ("freq", ctypes.c_long),
+        ("maxerror", ctypes.c_long),
+        ("esterror", ctypes.c_long),
+        ("status", ctypes.c_int),
+        ("constant", ctypes.c_long),
+        ("precision", ctypes.c_long),
+        ("tolerance", ctypes.c_long),
+        ("time_sec", ctypes.c_long),
+        ("time_usec", ctypes.c_long),
+        ("tick", ctypes.c_long),
+        ("ppsfreq", ctypes.c_long),
+        ("jitter", ctypes.c_long),
+        ("shift", ctypes.c_int),
+        ("stabil", ctypes.c_long),
+        ("jitcnt", ctypes.c_long),
+        ("calcnt", ctypes.c_long),
+        ("errcnt", ctypes.c_long),
+        ("stbcnt", ctypes.c_long),
+        ("tai", ctypes.c_int),
+        ("_pad", ctypes.c_int * 11),
+    ]
+
+
+def is_clock_synced() -> bool:
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        tx = Timex()
+        rc = libc.adjtimex(ctypes.byref(tx))
+        return rc >= 0 and not (tx.status & STA_UNSYNC)
+    except OSError:
+        return False
+
+
+def read_rtc_epoch() -> int | None:
+    try:
+        val = int(RTC_EPOCH_PATH.read_text(encoding="ascii").strip())
+        return val if val >= 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def read_saved_offset() -> int | None:
+    try:
+        return int(OFFSET_PATH.read_text(encoding="ascii").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def write_saved_offset(offset: int) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".offset.", dir=STATE_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as fh:
+            fh.write(f"{offset}\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, OFFSET_PATH)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def cmd_restore() -> int:
+    rtc = read_rtc_epoch()
+    offset = read_saved_offset()
+    if rtc is None or offset is None:
+        return 0
+    target = rtc + offset
+    if not (MIN_VALID_UTC <= target <= MAX_VALID_UTC):
+        print(f"caihong-rtc-offset: ignoring out-of-range target {target}", file=sys.stderr)
+        return 0
+    if is_clock_synced():
+        return 0
+    now = time.time()
+    if now < MIN_VALID_UTC or target > now + 2:
+        time.clock_settime(time.CLOCK_REALTIME, float(target))
+        print(f"caihong-rtc-offset: restored UTC {target} (rtc={rtc} + offset={offset})")
+    return 0
+
+
+def cmd_save(require_sync: bool = False) -> int:
+    rtc = read_rtc_epoch()
+    if rtc is None:
+        return 0
+    now = int(round(time.time()))
+    if not (MIN_VALID_UTC <= now <= MAX_VALID_UTC):
+        return 0
+    if require_sync and not is_clock_synced():
+        return 0
+    offset = now - rtc
+    prev = read_saved_offset()
+    if prev is not None and abs(offset - prev) <= MIN_WRITE_DELTA_SEC:
+        return 0
+    write_saved_offset(offset)
+    print(f"caihong-rtc-offset: saved offset {offset} (utc={now}, rtc={rtc})")
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or sys.argv[1] not in ("restore", "save", "save-if-synced"):
+        print("usage: caihong-rtc-offset {restore|save|save-if-synced}", file=sys.stderr)
+        return 2
+    action = sys.argv[1]
+    if action == "restore":
+        return cmd_restore()
+    if action == "save-if-synced":
+        return cmd_save(require_sync=True)
+    return cmd_save(require_sync=False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

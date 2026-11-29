@@ -1,0 +1,13 @@
+[Unit]
+Description=OnePlus Pad 2 rotation-aware speaker channel swap
+After=sound.target iio-sensor-proxy.service
+Wants=iio-sensor-proxy.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/caihong-speaker-rotation
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
