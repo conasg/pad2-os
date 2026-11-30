@@ -79,7 +79,9 @@ objection until clean:
       - Refactored `panel-novatek-nt36532.c` (1215 → 653 lines, `fad695a94`): removed
         the 320-line `manual_dcs` sysfs debug backdoor, 5 unused DSC `module_param`s,
         dead commented-out `drm_bridge` code, and `NOVA-TRACE:` `dev_info` spam.
-      - Remaining: audit `clk_ignore_unused` / `pd_ignore_unused` / `fw_devlink=permissive`.
+      - Dropped `clk_ignore_unused` and `fw_devlink=permissive` (`cba0424cf`);
+        verified `clk: Disabling unused clocks`, 0 deferred devices, and full
+        RPMhPD + interconnect `state_synced=1`.
 - [x] **Pogo Keyboard (`drivers/input/misc/oneplus-pogo-kbd.c`) (`b3271a178`)**:
       - Fixed `pogo_remove()` re-arming detect IRQ, fixed `pogo_suspend()` `sleeping`
         ordering race vs `pogo_detect_irq()`, added `smp_store_release()`/`smp_load_acquire()`
@@ -260,12 +262,25 @@ objection until clean:
             in mainline 7.3 yet.
 
 ### Desktop, Boot & Upstream Polish
-- [ ] **GNOME Shell "Restart into OxygenOS" power-menu action** (one-shot reboot
-      via `caihong-boot`).
-- [ ] **Drop bringup kernel cmdline crutches** (`uefi/menu/linux-cmdline.txt`):
-      - Audit removing `clk_ignore_unused` and `fw_devlink=permissive`.
-      - Move `qcom_camss.*` / `sc820cs` / `sc1320cs` module defaults cleanly into
-        driver defaults or `modprobe.d`.
+- [x] **GNOME Shell "Restart into OxygenOS" power-menu action** (2026-11-30):
+      - Added `gnome/shell/patches/02-restart-into-oxygenos.patch` (gated on
+        `/usr/local/sbin/caihong-boot`, confirmation `ModalDialog` matching GNOME
+        Shell 48's `end-session-dialog`, invokes `caihong-boot-restart@android.service`
+        over system D-Bus via `50-caihong-boot.rules`); built, installed, and verified
+        live with 0 shell warnings/errors.
+- [x] **Drop bringup kernel cmdline crutches** (`uefi/menu/linux-cmdline.txt`,
+      `pad2-linux` `cba0424cf`, 2026-11-30):
+      - Dropped `clk_ignore_unused` and `fw_devlink=permissive` (live-verified
+        `clk: Disabling unused clocks`, 0 deferred devices, 0 failed units, and all
+        15 RPMhPD + interconnect `state_synced=1` after clearing stale
+        `/etc/modprobe.d/caihong-isp-test.conf` so `qcom_camera_icp` binds cleanly).
+      - Defaulted all 11 SM8650 camera engine/CSID/sensor parameters in-kernel
+        (`camss-caihong-engine.inc`, `camss-csid-gen3.c`, `sc820cs.c`, `sc1320cs.c`)
+        so they remain overridable without cluttering the cmdline.
+- [x] **Pogo keyboard post-resume grace window** (`pad2-linux` `a4e1fa0a2`, 2026-11-30):
+      - Extended post-resume grace to 5 s (`POGO_RESUME_GRACE_MS`) and enabled
+        periodic `pogo_ping()` wake frames during attach/resume grace so a
+        deep-sleeping Smart Keyboard MCU wakes cleanly without false detach.
 - [ ] **Cleanup & docs refresh**:
       - Evolve `tablet-settings` (retire anything GNOME Settings handles natively).
       - Refresh older bringup rows in `docs/HARDWARE.md` (Bluetooth, lid switch,

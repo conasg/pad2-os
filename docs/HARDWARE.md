@@ -182,7 +182,7 @@ which means every row should end at "works" or at "not fitted".
 | On-screen keyboard and tablet mode | GNOME OSK when no keyboard is attached (needs §4 attach detection) | P1 |
 | `fwupd` | masked (running image and `build-rootfs.sh`) | – |
 | `docker.service` | socket-activated (running image and `build-rootfs.sh`); the running image's stale network database removed | – |
-| Product kernel config | **done**: trimmed `caihong_defconfig` (`9d89a1591`: 37 MB `Image`, 128 modules, ~25 s incremental rebuilds). Remaining: audit `clk_ignore_unused` / `pd_ignore_unused` / `fw_devlink=permissive` | P2 |
+| Product kernel config & cmdline | **done**: trimmed `caihong_defconfig` (`9d89a1591`: 37 MB `Image`, 128 modules, ~25 s incremental rebuilds); dropped `clk_ignore_unused`, `fw_devlink=permissive`, and all 11 camera cmdline params (`cba0424cf`) | P2 |
 | Log noise | **cleaned**: deprecated `system_wq` replaced with `system_dfl_wq`, `battmgr` notification spam downgraded to `dev_dbg`, panel `NOVA-TRACE` spam removed | – |
 
 ## 11. Prioritised TODO

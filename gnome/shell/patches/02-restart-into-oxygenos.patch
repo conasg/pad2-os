@@ -1,0 +1,98 @@
+From: Conasg <hello@conasg.com>
+Subject: status/system: add Restart into OxygenOS power-menu action
+
+When /usr/local/sbin/caihong-boot is installed, expose a "Restart into
+OxygenOS…" entry next to "Restart…" in the Quick Settings power menu.
+Confirming the modal dialog invokes caihong-boot-restart@android.service
+over the systemd D-Bus interface (authorized without a password for the
+active local session by 50-caihong-boot.rules), performing a one-shot
+reboot into OxygenOS without changing the default boot entry.
+
+--- a/js/ui/status/system.js
++++ b/js/ui/status/system.js
+@@ -9,6 +9,8 @@
+ import UPower from 'gi://UPowerGlib';
+ 
+ import * as SystemActions from '../../misc/systemActions.js';
++import * as Dialog from '../dialog.js';
++import * as ModalDialog from '../modalDialog.js';
+ import * as Main from '../main.js';
+ import * as PopupMenu from '../popupMenu.js';
+ import {PopupAnimation} from '../boxpointer.js';
+@@ -23,6 +25,8 @@
+ const PowerManagerProxy = Gio.DBusProxy.makeProxyWrapper(DisplayDeviceInterface);
+ 
+ const SHOW_BATTERY_PERCENTAGE = 'show-battery-percentage';
++const CAIHONG_BOOT_BIN = '/usr/local/sbin/caihong-boot';
++const CAIHONG_RESTART_ANDROID_UNIT = 'caihong-boot-restart@android.service';
+ 
+ const PowerToggle = GObject.registerClass({
+     Properties: {
+@@ -172,6 +176,52 @@
+     }
+ });
+ 
++const OxygenOSRestartDialog = GObject.registerClass(
++class OxygenOSRestartDialog extends ModalDialog.ModalDialog {
++    _init() {
++        super._init({styleClass: 'end-session-dialog', destroyOnClose: true});
++
++        const content = new Dialog.MessageDialogContent({
++            title: _('Restart into OxygenOS'),
++            description: _(
++                'Unsaved work will be lost. OxygenOS will start once; ' +
++                'the default system stays unchanged.'),
++        });
++        this.contentLayout.add_child(content);
++
++        this.addButton({
++            label: _('Cancel'),
++            action: () => this.close(),
++            key: Clutter.KEY_Escape,
++            default: true,
++        });
++        this.addButton({
++            label: _('Restart'),
++            action: () => {
++                this.close();
++                Gio.DBus.system.call(
++                    'org.freedesktop.systemd1',
++                    '/org/freedesktop/systemd1',
++                    'org.freedesktop.systemd1.Manager',
++                    'StartUnit',
++                    new GLib.Variant('(ss)', [CAIHONG_RESTART_ANDROID_UNIT, 'replace']),
++                    null,
++                    Gio.DBusCallFlags.NONE,
++                    -1,
++                    null,
++                    (conn, res) => {
++                        try {
++                            conn.call_finish(res);
++                        } catch (e) {
++                            console.error(`Failed to restart into OxygenOS: ${e.message}`);
++                            Main.notifyError(_('Restart into OxygenOS Failed'), e.message);
++                        }
++                    });
++            },
++        });
++    }
++});
++
+ const ShutdownItem = GObject.registerClass(
+ class ShutdownItem extends QuickSettingsItem {
+     _init() {
+@@ -198,6 +248,14 @@
+             Main.panel.closeQuickSettings();
+         });
+ 
++        if (GLib.file_test(CAIHONG_BOOT_BIN, GLib.FileTest.IS_EXECUTABLE)) {
++            this._addSystemAction(_('Restart into OxygenOS…'), 'can-restart', () => {
++                Main.panel.closeQuickSettings();
++                const dialog = new OxygenOSRestartDialog();
++                dialog.open();
++            });
++        }
++
+         this._addSystemAction(_('Power Off…'), 'can-power-off', () => {
+             this._systemActions.activatePowerOff();
+             Main.panel.closeQuickSettings();
