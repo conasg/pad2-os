@@ -205,9 +205,24 @@ objection until clean:
         charge-current throttling steps.
 
 ### Standby Power, Reliability & Performance
-- [ ] **Deep SoC sleep (`RPMh CXSD / AOSD`) + long-sleep watchdog audit**:
-      - Verify unplugged `s2idle` enters `CXSD`/`AOSD` in `/sys/kernel/debug/qcom_stats`
-        and confirm the Gunyah watchdog is safely petted across multi-hour sleeps.
+- [x] **Deep SoC sleep (`RPMh CXSD / AOSD`) + long-sleep watchdog audit** (2026-11-30):
+      - Root-caused post-UEFI `cxsd=0/ddr=0` regression (`7a40b45cc`): `framebuffer@d5100000`
+        sat at DT root instead of `/chosen`, so EFI GOP's `simple-framebuffer.0` stole
+        `0xd5100000` and left `d5100000.framebuffer` unbound (`-EBUSY`), permanently holding
+        `state_synced = 0` on `qcom-rpmhpd` and all 4 interconnects. Moving it under
+        `/chosen` (with `ranges`) restored `state_synced = 1` and **99.96% `CXSD` + `DDR` LPM**
+        (`31` entries, `361.8 s` across a 6-min unplugged sleep).
+      - Attached stock UFS reference clock `RPMH_LN_BB_CLK3` (`clka8`) to `&ufs_mem_phy`
+        (`7a40b45cc`) and fixed `drivers/gpu/drm/msm/dsi/phy/dsi_phy.c` (`afed26d36`)
+        replacing `pm_clk_add()` with explicit `clk_prepare_enable()`/`clk_disable_unprepare()`
+        so `disp_cc_mdss_ahb_clk` no longer pins `bi_tcxo` (`xo.lvl`) across suspend —
+        live RPMh trace confirmed `xo.lvl`, `clka8`, `cx.lvl`, `mmcx.lvl`, and `mxc.lvl`
+        all drop cleanly to `0x0` at sleep entry (`aosd` still 0 from unvoted boot `clka4–7`/`11`
+        or AOP policy; optional future lever alongside `clk_ignore_unused` cleanup).
+      - Audited & hardened Gunyah watchdog (`d6a10cb2b`): removed stale duplicate
+        `pad2_minidump_register()` from `gunyah_wdt.c`, switched to `LATE_SYSTEM_SLEEP_PM_OPS`
+        (matching `qcom-wdt`), added `watchdog_stop_on_reboot()`/`unregister()`, enabled
+        `CONFIG_WATCHDOG_SYSFS=y`, and verified 6+ min unplugged sleep + `watchdog0` sysfs.
 - [x] **Userspace RTC offset persistence** (2026-11-29):
       - `cli/caihong-rtc-offset` + `caihong-rtc-offset.service` / `caihong-rtc-offset-save.timer`
         reads `/sys/class/rtc/rtc0/since_epoch` strictly read-only (per `docs/SAFETY.md`),

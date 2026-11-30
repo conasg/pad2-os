@@ -1,14 +1,16 @@
 # Hardware and feature matrix
 
 Current status snapshot: **November 30, 2026** — running mainline `pad2-linux`
-`7.3.0-caihong` (`ff6cde579`) with trimmed `caihong_defconfig`, Adreno 750 at
-903 MHz, UFS 4.0 MCQ + GIC ITS ESI + WriteBooster, dual-LED rear flash, NT36532
-palm rejection / 4-way edge-grip / charger-noise mode, GNOME 48 Trixie `.deb`
-packages (including Mutter hovering-pointer fix), UEFI `d20` (clean C modules,
-`Pad2Sha256`, `OPD2403` SMBIOS), UKI `kernel-install` updates, WCD939x stereo
-built-in microphones, rotation-aware speaker L/R swap, userspace RTC offset
-persistence, pogo keyboard BT MAC/handoff, and `caihong-camera 0.4-1`
-(app-agnostic hardware IFE/IPE/BPS ISP + smooth AE/AWB).
+`7.3.0-caihong` (`afed26d36`) with trimmed `caihong_defconfig`, Adreno 750 at
+903 MHz, UFS 4.0 MCQ + GIC ITS ESI + WriteBooster, dual-LED rear flash, 99.96%
+unplugged `CXSD` + `DDR` LPM deep sleep (`xo.lvl`/`clka8` cleanly zeroed),
+hardened Gunyah watchdog, NT36532 palm rejection / 4-way edge-grip /
+charger-noise mode, GNOME 48 Trixie `.deb` packages (including Mutter
+hovering-pointer fix), UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403`
+SMBIOS), UKI `kernel-install` updates, WCD939x stereo built-in microphones,
+rotation-aware speaker L/R swap, userspace RTC offset persistence, pogo keyboard
+BT MAC/handoff, and `caihong-camera 0.4-1` (app-agnostic hardware IFE/IPE/BPS
+ISP + smooth AE/AWB).
 
 Everything the OnePlus Pad 2 (caihong, OPD2403EEA, project 23978), its accessories and
 the SM8650P can do, and where the Linux port stands on each. Target: commercial quality,
@@ -44,9 +46,9 @@ which means every row should end at "works" or at "not fitted".
 |---|---|---|---|---|
 | CPUs, cpufreq | SM8650P: 1x X4 3.05 GHz, 2x A720 2.96, 3x A720 3.15, 2x A520 2.27 GHz; EPSS | works (schedutil, tuned-ppd profiles, LMh limits) | none | – |
 | CPU idle | PSCI OSI, per-core and cluster states | works | try TEO (NEXT.md §4) | P2 |
-| SoC low-power states | RPMh CXSD/AOSD, DDR LPM | **never reached** (counts 0) | find the vote holder once the root is local | P1 |
-| Suspend | s2idle (stock uses it) | **works**: local root Debian + GNOME 48 `.deb`s (`7.3.0-caihong`), Power/lid sleep & wake verified with zero initramfs overlay | watchdog pet across suspend; RPMh CXSD/AOSD vote audit | P2 |
-| Watchdog | Gunyah watchdog | works | pet across suspend | P1 |
+| SoC low-power states | RPMh CXSD/AOSD, DDR LPM | **CXSD + DDR work (99.96%)** (2026-11-30): `/chosen/framebuffer@d5100000` + `ufs_mem_phy` `clka8` (`7a40b45cc`) and `dsi_phy` `iface` clk unprepare (`afed26d36`) sync `rpmhpd` + all 4 interconnects and zero `xo.lvl`, `clka8`, `cx.lvl`, `mmcx.lvl`, `mxc.lvl` at sleep entry (`361.8 s` CXSD/DDR across 6 min unplugged sleep; `aosd` still 0) | optional `clka4–7`/`11` & regulator sleep-set audit if chasing `aosd` | P3 |
+| Suspend | s2idle (stock uses it) | **works**: local root Debian + GNOME 48 `.deb`s (`7.3.0-caihong`), Power/lid sleep & wake verified with 99.96% CXSD/DDR collapse and clean 6+ min unplugged sleep | – | – |
+| Watchdog | Gunyah watchdog | **works** (2026-11-30): `d6a10cb2b` drops duplicate minidump, switches to `LATE_SYSTEM_SLEEP_PM_OPS` (disables cleanly before late sleep if active, re-arms + pings on early resume), stops on reboot/unregister, enables `CONFIG_WATCHDOG_SYSFS`; verified across 6+ min sleep | – | – |
 | GPU | Adreno 750 (903 MHz max on stock) | **works** (2026-11-30): Turnip Vulkan 1.4, Freedreno GL; devfreq 231–903 MHz (`c52f54670`, factory PineappleP v2 `RPMH_REGULATOR_LEVEL_TURBO` OPP + `tuned` 903 MHz ceiling) | `vdd/vddcx` supply warnings | P3 |
 | Video codec | Iris vpu33 | **works** (2026-10-24): OEM `vpu33_4v.mbn` as `updates/qcom/vpu/vpu33_p4.mbn`; GStreamer `v4l2h264dec` decodes 1080p at ~850 fps (H.264/HEVC/VP9/AV1 offered) | browsers: Firefox decodes on the CPU (its Linux path is VA-API, Iris is V4L2); test GNOME's GStreamer players; investigate a VA-API-over-V4L2 route or Firefox's V4L2 support | P1 |
 | ADSP | audio, sensors, battery, Type-C | works | – | – |

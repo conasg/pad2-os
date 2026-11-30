@@ -158,7 +158,9 @@ def cmd_install(args) -> None:
         raise ValueError(f'Invalid installation prefix: {installation}')
     filename = f'{installation}-{release}-{sha[:16]}.efi'
     efi_path = f'\\EFI\\Linux\\{filename}'
-    label = args.label or f'Debian {release}'
+    m = re.search(r'-g([0-9a-f]{7})[0-9a-f]*(?:-dirty)?$', release)
+    default_label = f'Debian {m.group(1)}' if m else f'Debian {release}'
+    label = args.label or default_label
     if len(label) > 60:
         label = label[:60]
 
