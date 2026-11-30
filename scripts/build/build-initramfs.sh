@@ -10,7 +10,7 @@ OUT=$1; SRC=$2; FW=${3:-}; NAME=${4:-initramfs-debug}
 MODTREE=${MODTREE:-}   # optional /lib/modules/<release> tree to ship instead of our own
 EXTRA_MODS=${EXTRA_MODS:-}   # optional extra module path regex, e.g. 'pci/pwrctrl|ath/ath12k'
 EXTRA_FW=${EXTRA_FW:-}       # optional directory merged into /lib/firmware
-INIT=${INIT:-$SRC/uefi/menu/init}   # the UEFI menu's initramfs init
+INIT=${INIT:-$SRC/uefi/boot/init}   # the UEFI menu's initramfs init
 EXTRA_ROOT=${EXTRA_ROOT:-}   # optional tree copied into the root (e.g. the sleep payload)
 R=$(mktemp -d)
 mkdir -p $R/{bin,sbin,etc,proc,sys,dev,run,tmp,var,lib}

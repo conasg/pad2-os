@@ -176,7 +176,7 @@ which means every row should end at "works" or at "not fitted".
 | Feature | Notes | Prio |
 |---|---|---|
 | Install to local storage | **works**: local Debian 13 (Trixie) rootfs with GNOME 48 `.deb`s and UKI kernel updates | – |
-| Boot menu polish | **works**: UEFI `d20` Shelf menu (clean C under `uefi/menu/d20/`, `Pad2Sha256` with zero OpenSSL in BDS, `OPD2403` SMBIOS, read-only UFS, USB hot-plug, UKI two-version updates via `caihong-boot`). See `docs/UEFI-BOOTLOADER-SPEC.md` and `docs/INSTALL.md` | – |
+| Boot menu polish | **works**: UEFI `d20` Shelf menu (clean modular layout under `uefi/{src,shims,mu,boot,tests}` + `uefi/build.py`, `Pad2Sha256` with zero OpenSSL in BDS, `OPD2403` SMBIOS, read-only UFS, USB hot-plug, UKI two-version updates via `caihong-boot`). See `uefi/README.md`, `docs/UEFI-BOOTLOADER-SPEC.md`, and `docs/INSTALL.md` | – |
 | Tiling multitasking (Open Canvas) | GNOME extensions or tiling | P3 |
 | Phone integration | GSConnect / KDE Connect | P3 |
 | On-screen keyboard and tablet mode | GNOME OSK when no keyboard is attached (needs §4 attach detection) | P1 |

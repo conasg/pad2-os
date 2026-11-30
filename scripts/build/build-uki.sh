@@ -48,7 +48,7 @@ if [ -n "${LINUX_FILES:-}" ]; then
   [ -f "$FILES/LINUX.BIN" ] || { echo "missing $FILES/LINUX.BIN" >&2; exit 1; }
 else
   KDIR="$KDIR" FW="$FW" BT_ADDR="$BT_ADDR" \
-    bash "$ROOT/uefi/menu/build-linux-files.sh" "$T/linux"
+    bash "$ROOT/uefi/boot/build-linux-files.sh" "$T/linux"
   FILES=$T/linux/files
 fi
 
@@ -85,7 +85,7 @@ ID=debian
 EOF
 fi
 
-python3 -I "$ROOT/uefi/menu/storage/build-standard-uki.py" \
+python3 -I "$ROOT/uefi/boot/build-standard-uki.py" \
   --files "$FILES" \
   --manifest "$FILES/LINUX.BIN" \
   --stub "$STUB" \

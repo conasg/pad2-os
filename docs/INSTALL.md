@@ -39,9 +39,9 @@ bash scripts/extract/extract-blobs.sh
 
 Required files under `blobs/`:
 - `blobs/firmware/qcom/sm8650/` — ADSP, CDSP, GPU, Iris VPU (`vpu33_4v.mbn`), Wi-Fi/BT, and 60 ADSP firmware segments.
-- `blobs/uefi/QcomPkg/Drivers/` — Stock 1301 DXEs (SHA-256 verified by `uefi/build-d20.py`).
+- `blobs/uefi/QcomPkg/Drivers/` — Stock 1301 DXEs (SHA-256 verified by `uefi/build.py`).
 - `blobs/camera/` — Deduplicated ISP/ANR profiles for `sc1320cs` / `sc820cs`.
-- `blobs/unit/` — Per-unit `aw_cali.bin` (speaker calibration), `bt_bdaddr` (Bluetooth MAC), and `stock-boot.img` (or pass `--stock` to `uefi/build-d20.py`).
+- `blobs/unit/` — Per-unit `aw_cali.bin` (speaker calibration), `bt_bdaddr` (Bluetooth MAC), and `stock-boot.img` (or pass `--stock` to `uefi/build.py`).
 
 ---
 
@@ -73,12 +73,12 @@ Outputs ARM64 Debian Trixie `.deb` packages into `out/packages/`:
 ### 3.3 UEFI `d20` Boot Menu Image
 
 ```bash
-python3 uefi/build-d20.py --stock /path/to/stock-1301-boot.img --force
+python3 uefi/build.py --stock /path/to/stock-1301-boot.img --force
 ```
 
 Produces `out/uefi/d20/candidate/pad2-uefi-d20-avb.img` (Android boot v4 + compact `PAD2EFI3` payload + AVB footer):
 - Compiles the 6 standard EDK2 storage/USB drivers and 5 Qualcomm DXE shims from source + pinned blobs inside Docker.
-- Compiles clean C sources from `uefi/menu/d20/` with `Pad2Sha256.h` (no `OpensslPkg`/`BaseCryptLib` in `BdsDxe`) and `OPD2403` SMBIOS strings.
+- Compiles clean C sources from `uefi/src/` with `Pad2Sha256.h` (no `OpensslPkg`/`BaseCryptLib` in `BdsDxe`) and `OPD2403` SMBIOS strings.
 - Automatically cleans up its disposable Docker build volume on exit.
 
 ### 3.4 Verified Unified Kernel Image (UKI)
@@ -86,7 +86,7 @@ Produces `out/uefi/d20/candidate/pad2-uefi-d20-avb.img` (Android boot v4 + compa
 First assemble the trimmed initramfs and `EFI/PAD2/LINUX/` payload (uses Docker for initramfs):
 
 ```bash
-KDIR=out/kernel bash uefi/menu/build-linux-files.sh out/boot/linux
+KDIR=out/kernel bash uefi/boot/build-linux-files.sh out/boot/linux
 ```
 
 Then build and self-verify the signed-structure ARM64 UKI (inside ARM64 Linux with `systemd-ukify` and `systemd-boot-efi` installed):

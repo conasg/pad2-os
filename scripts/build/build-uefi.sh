@@ -8,4 +8,4 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-exec python3 "$ROOT/uefi/build-d20.py" "$@"
+exec python3 "$ROOT/uefi/build.py" "$@"

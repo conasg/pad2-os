@@ -17,5 +17,5 @@ FW=${FW:-$ROOT/blobs/firmware}
 mkdir -p "$OUT"
 
 bash "$ROOT/scripts/build/build-uefi.sh" --output-dir "$OUT/uefi"
-KDIR="$KDIR" FW="$FW" bash "$ROOT/uefi/menu/build-linux-files.sh" "$OUT/linux"
+KDIR="$KDIR" FW="$FW" bash "$ROOT/uefi/boot/build-linux-files.sh" "$OUT/linux"
 shasum -a 256 "$OUT/uefi/candidate/"*.img

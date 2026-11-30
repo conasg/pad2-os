@@ -8,7 +8,7 @@ B=$T/../../cli/caihong-boot
 install -D -m 755 "$T/tablet-settings.py" "$R/usr/local/bin/tablet-settings"
 install -D -m 644 "$T/tablet-settings.desktop" "$R/usr/share/applications/tablet-settings.desktop"
 install -D -m 755 "$B/caihong-boot" "$R/usr/local/sbin/caihong-boot"
-# boot-store-tool (uefi/menu/storage/boot-store-tool.c, static arm64): built by
+# boot-store-tool (uefi/src/storage/boot-store-tool.c, static arm64): built by
 # linux/build-rootfs.sh; on the tablet pass a prebuilt one as BOOT_STORE_TOOL.
 [ -n "${BOOT_STORE_TOOL:-}" ] && install -D -m 755 "$BOOT_STORE_TOOL" "$R/usr/local/sbin/boot-store-tool"
 for u in "$B"/*.service; do install -D -m 644 "$u" "$R/etc/systemd/system/$(basename "$u")"; done

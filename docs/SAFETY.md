@@ -41,7 +41,7 @@ After exact-image RAM qualification and owner approval to install, enable daily 
    RAM, writes nothing) before anyone considers flashing it.
 2. **The first write, ever, is only `boot` of the active slot**, only after a
    verified backup of that partition, and only with the owner's explicit OK.
-   Keep the backup's stock `boot_b.img` and the previous menu image (`uefi/menu/README.txt`) at hand.
+   Keep the backup's stock `boot_b.img` and the previous menu image (`uefi/README.md`) at hand.
 3. **Never write** xbl, abl, uefi, hyp, tz, aop, devcfg, uefivarstore,
    oplusreserve1-5, devinfo, persist, nonmodemst, ocdt, secdata, spunvm,
    vm-persist, frp, ddr, cdt or any other firmware/calibration partition.
@@ -58,7 +58,7 @@ After exact-image RAM qualification and owner approval to install, enable daily 
    header and that the field is empty, write those 12 bytes, read them back, and leave the disk
    read-only:
    - Debian's `linux/rootfs/shutdown/caihong-kpoc`, at every poweroff (lifts and restores `setro`).
-   - The UEFI menu from v48 on (`uefi/menu/storage/Pad2KpocFlag.h`), only when Shut down is chosen. It
+   - The UEFI menu from v48 on (`uefi/src/menu/Pad2KpocFlag.h`), only when Shut down is chosen. It
      uses the Mu-Silicium UFSDxe with v47's five integration patches (no TrustZone RPMB/GPT listeners,
      RPMB/WP/async setup or private protocols; without them Android's kernel hangs after the handoff)
      and none of v47's write gates (`build-storage-probe.py --stock-ufs-binary integrated`, driver

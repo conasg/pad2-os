@@ -67,10 +67,11 @@ def make_synthetic_uki(release: str, payload_tag: bytes) -> bytes:
 
 def main():
     repo = Path(__file__).resolve().parent.parent.parent
-    storage = repo / 'uefi/menu/storage'
+    boot = repo / 'uefi/boot'
+    storage = repo / 'uefi/src/storage'
     helper = repo / 'cli/caihong-boot/caihong-uki.py'
 
-    sp = importlib.util.spec_from_file_location('entries', storage / 'managed-entries.py')
+    sp = importlib.util.spec_from_file_location('entries', boot / 'managed-entries.py')
     me = importlib.util.module_from_spec(sp)
     sp.loader.exec_module(me)
 

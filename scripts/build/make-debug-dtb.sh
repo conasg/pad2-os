@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# The Linux DTB the UEFI menu boots (uefi/menu/build-linux-files.sh), derived from the
+# The Linux DTB the UEFI menu boots (uefi/boot/build-linux-files.sh), derived from the
 # kernel's sm8650-oneplus-caihong.dtb. Needs dtc's fdtput on PATH.
 #   make-debug-dtb.sh IN.dtb OUT.dtb
 #

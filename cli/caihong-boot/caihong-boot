@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Boot-menu settings for Tablet Settings, against the UEFI menu's saved-entry store
-# (EFI/PAD2/BOOT0.BIN and BOOT1.BIN on the ESP, uefi/menu/storage/Pad2BootStore.h).
+# (EFI/PAD2/BOOT0.BIN and BOOT1.BIN on the ESP, uefi/src/storage/Pad2BootStore.h).
 #
 #   caihong-boot status            write /run/caihong/boot-status (JSON, world-readable)
 #   caihong-boot default android|linux
 #   caihong-boot restart android|bootloader   one-time: PMIC restart reason, nothing stored
-#   caihong-boot linux-files DIR   publish uefi/menu/build-linux-files.sh output to the ESP
+#   caihong-boot linux-files DIR   publish uefi/boot/build-linux-files.sh output to the ESP
 #   caihong-boot uki-list          list saved UEFI boot entries and UKI files
 #   caihong-boot uki-install UKI [--label L] [--release R] [--keep N] [--set-default] [--skip-module-check]
 #   caihong-boot uki-remove NUM [--force]

@@ -256,12 +256,12 @@ printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$R/etc/systemd/system.conf.d/
 
 install -D -m 644 "$SRC/rootfs/etc/libinput/local-overrides.quirks" "$R/etc/libinput/local-overrides.quirks"
 # UEFI boot-entry store tool, UKI update helpers, and kernel-install plugin
-gcc -static -O2 -Wall -Wextra -Werror -o "$R/usr/local/sbin/boot-store-tool" "$SRC/uefi/menu/storage/boot-store-tool.c"
+gcc -static -O2 -Wall -Wextra -Werror -o "$R/usr/local/sbin/boot-store-tool" "$SRC/uefi/src/storage/boot-store-tool.c"
 install -D -m 755 "$SRC/cli/caihong-boot/caihong-uki.py" "$R/usr/local/lib/caihong-boot/caihong-uki.py"
-install -D -m 644 "$SRC/uefi/menu/storage/verify-uki.py" "$R/usr/local/lib/caihong-boot/verify-uki.py"
-install -D -m 644 "$SRC/uefi/menu/storage/managed-entries.py" "$R/usr/local/lib/caihong-boot/managed-entries.py"
+install -D -m 644 "$SRC/uefi/boot/verify-uki.py" "$R/usr/local/lib/caihong-boot/verify-uki.py"
+install -D -m 644 "$SRC/uefi/boot/managed-entries.py" "$R/usr/local/lib/caihong-boot/managed-entries.py"
 install -D -m 755 "$SRC/rootfs/etc/kernel/install.d/90-caihong-uki.install" "$R/etc/kernel/install.d/90-caihong-uki.install"
-install -D -m 644 "$SRC/uefi/menu/linux-cmdline.txt" "$R/etc/kernel/cmdline"
+install -D -m 644 "$SRC/uefi/boot/linux-cmdline.txt" "$R/etc/kernel/cmdline"
 
 # Never allow fwupd to touch firmware partitions (SAFETY.md)
 chroot "$R" systemctl mask fwupd.service fwupd-refresh.service fwupd-refresh.timer >/dev/null 2>&1

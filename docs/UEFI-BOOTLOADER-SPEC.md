@@ -247,8 +247,8 @@ Develop touch as an independent input feature so buttons remain a dependable rec
 - Composed USB/shutdown driver and separate diagnostic results: `build/uefi-next-20261114/shutdown-usb-integration-r1/qualification.json`, `FINDINGS.txt` and `executed-source/`. The compiler differs from the historical USB driver; current offsets are freshly bound and checked, rather than copied from the old image.
 - Full r21 RAM-only menu candidate: `build/uefi-next-20261114/usb-power-boot-r21/qualification.json`, `NEXT-TEST.txt`, actual source/FFS checks and native loading comparison. It is not installed or hardware-qualified.
 - Closest published source snapshots and claims review: `build/uefi-next-20261114/phy-pon-review-20261115/pad2-provenance.json` and `ASSESSMENT.txt`.
-- ESP registry and Linux files: `uefi/menu/storage/Pad2BootStore.h`, `Pad2BootImport.h`, `Pad2ManagedMenu.h`, `Pad2LinuxManifest.h`, `Pad2ExternalLinuxFiles.h`.
-- USB lifecycle and native route: `uefi/menu/usb/Pad2UsbPowerSession.h`, `Pad2UsbHostQuiesce.h`, `Pad2DspStop.h`, `Pad2DspIpcRoute.h`.
+- ESP registry and Linux files: `uefi/src/storage/Pad2BootStore.h`, `Pad2BootImport.h`, `uefi/src/menu/Pad2ManagedMenu.h`, `uefi/src/storage/Pad2LinuxManifest.h`, `Pad2ExternalLinuxFiles.h`.
+- USB lifecycle and native route: `uefi/src/usb/Pad2UsbPowerSession.h`, `Pad2UsbHostQuiesce.h`, `Pad2DspStop.h`, `Pad2DspIpcRoute.h`.
 - Published Pad2 core: [OnePlus Android16 Pad2 source](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8650/tree/e1f46f10a7037f88e53094011a987c457c8ab918).
 - Published Pad2 board trees: [OnePlus Pad2 device tree source](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8650/tree/3b0ed1b3edbcbffec3fdf43e4e7e54730a7c08a9).
 - Alternative DSP handoff reference: [qebspil](https://github.com/stephan-gh/qebspil/tree/8e4d9e676a3b3afe136cda9b953a2139ff1a32d0). Its persistent running-DSP handoff requires OS takeover support and is not a drop-in replacement for the current Android path.

@@ -35,7 +35,7 @@ XBL (stock, untouched)
         │     └─► boot_b: Android boot v4 + PAD2EFI3 + AVB (UEFI d20)
         │           ├── BootShim.S → SEC (stage-5 cache-enabled screen blank)
         │           ├── DXE (fast-start: QcomChargerDxe/ChargerExDxe deferred to on-demand USB)
-        │           └── BdsDxe / Pad2RamBoot.c (uefi/menu/d20/)
+        │           └── BdsDxe / Pad2RamBoot.c (uefi/src/menu/)
         │                 ├── Read-only UFS probe (stock UFSDxe + Media->ReadOnly=TRUE)
         │                 ├── Dual-slot CRC-checked ESP boot store (BOOT0.BIN / BOOT1.BIN)
         │                 ├── Shelf UI (4 icons/page, volume/power keys, 5 s countdown)
@@ -51,7 +51,7 @@ XBL (stock, untouched)
 ### Key Bootloader Design Properties
 - **No runtime NVRAM writes**: Qualcomm's `uefivarstore` is never written by UEFI or Linux. Boot entries live in two alternating 64 KiB CRC32-protected slots (`\EFI\PAD2\BOOT0.BIN` and `BOOT1.BIN`) on the ESP; a torn write automatically falls back to the previous generation.
 - **No OpenSSL in BDS**: `Pad2Sha256.h` provides self-contained SHA-256 with a runtime `ID_AA64ISAR0_EL1` / `CPACR_EL1` probe for ARMv8 Crypto (`FEAT_SHA256`) and portable C fallback. Neither `OpensslPkg` nor `BaseCryptLib` is linked into `BdsDxe`.
-- **Single-source C modules**: `uefi/menu/d20/` holds canonical C sources (`Pad2RamBoot.c`, `Pad2ManagedMenu.h`, `Pad2StorageProbe.h`, `Pad2PowerActions.h`, `Pad2MenuRender.h`, `Pad2DxeTrace.h`, `Pad2Markers.h`). `uefi/build-d20.py` applies only 4 minimal Mu-Silicium upstream tweaks (top-left `GraphicsConsole.c`, `BootShim.S` marker strip, fast-start charger deferral, AArch64 fault register dump) plus DSP stop isolation.
+- **Single-source C modules**: `uefi/src/` holds canonical C sources (`src/menu/`, `src/storage/`, `src/usb/`, `src/shutdown/`), with Qualcomm DXE binary shims isolated under `uefi/shims/` and Mu-Silicium upstream setup under `uefi/mu/`. `uefi/build.py` applies only 4 minimal Mu-Silicium upstream tweaks (top-left `GraphicsConsole.c`, `BootShim.S` marker strip, fast-start charger deferral, AArch64 fault register dump) plus DSP stop isolation.
 - **Flashing-free kernel updates**: `scripts/build/build-uki.sh` + `cli/caihong-boot/caihong-uki.py` + `90-caihong-uki.install` package kernel + DTB + initramfs + cmdline into standard ARM64 UKIs with atomic two-version retention on the ESP.
 
 ---

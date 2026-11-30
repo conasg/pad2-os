@@ -281,6 +281,12 @@ objection until clean:
       - Extended post-resume grace to 5 s (`POGO_RESUME_GRACE_MS`) and enabled
         periodic `pogo_ping()` wake frames during attach/resume grace so a
         deep-sleeping Smart Keyboard MCU wakes cleanly without false detach.
+- [x] **Bootloader (`uefi/`) Tier A structural refactor** (2026-11-30):
+      - Pruned 251 historical bringup/probe files (405 → 156 files) and organized
+        into `uefi/{src,shims,mu,boot,tests,docker}` + `uefi/build.py`, `uefi/README.md`,
+        and `uefi/run-tests.sh` (all 14 ASan/UBSan C & Python host tests passing).
+      - Verified clean `d20` rebuild matches golden `SILICIUM_UEFI.fd-bootshim` and
+        `pad2-uefi-d20-avb.img` bit-for-bit.
 - [ ] **Cleanup & docs refresh**:
       - Evolve `tablet-settings` (retire anything GNOME Settings handles natively).
       - Refresh older bringup rows in `docs/HARDWARE.md` (Bluetooth, lid switch,

@@ -31,7 +31,7 @@ FILE_FLAGS = os.O_NOFOLLOW | os.O_CLOEXEC
 def load_helper(name: str):
     candidates = [
         Path(__file__).resolve().with_name(name + '.py'),
-        Path(__file__).resolve().parent.parent.parent / 'uefi/menu/storage' / (name + '.py'),
+        Path(__file__).resolve().parent.parent.parent / 'uefi/boot' / (name + '.py'),
     ]
     for path in candidates:
         if path.is_file():
