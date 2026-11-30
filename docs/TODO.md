@@ -178,12 +178,18 @@ objection until clean:
       - Cleanly switch DWC3 + UCSI between USB gadget (`device`) and USB host
         mode so flash drives, hubs, DACs, keyboards, and Ethernet adapters work
         plug-and-play without manual intervention.
-- [ ] **Touchscreen feel & input polish**:
-      - Palm rejection (`MT_TOOL_PALM`) + edge-grip handling in `novatek_nt36532_ts.c`.
-      - Charger-noise mode notification on power-supply change (prevents ghost touches
-        while plugged in).
-      - Fix hovering cursor left after touch/wake in GNOME/Wayland (also prevents
-        full-screen video controls staying visible and holding refresh rate at 120 Hz).
+- [x] **Touchscreen feel & input polish** (2026-11-30):
+      - Kernel (`ff6cde579`): upgraded `novatek_nt36532_ts.c` with proper 6-byte
+        slot pressure (`0..255`), `ABS_MT_TOOL_TYPE` + `MT_TOOL_PALM` palm/hold
+        rejection (`0x05`/`0x06`), WDT (`0xFD`/`0xFE`) & ESD (`0x77`) auto-recovery,
+        in-kernel `power_supply` charger-noise mode (`0x53`/`0x51`), and 4-orientation
+        firmware edge-grip rejection (`0x79`–`0x7c`) via `edge_limit`/`charger_mode`
+        sysfs attributes.
+      - Userspace: `cli/caihong-speaker-rotation` syncs `edge_limit` on orientation
+        changes; `gnome/mutter/patches/02-ignore-non-input-pointer-visibility.patch`
+        prevents `DEVICE_ADDED`/`REMOVED`/`ENTER`/`LEAVE` events from restoring a
+        hovering cursor on wake/hotplug. Live-verified all firmware ACKs, `evdev`
+        capabilities, and `s2idle` resume.
 - [ ] **Audio & call polish**:
       - [x] **Rotation-aware speaker L/R channel swap** (2026-11-29): `caihong.c`
         (`46539a33e`) exposes `Speaker Channel Swap Switch` backed by ADSP

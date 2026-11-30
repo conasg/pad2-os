@@ -8,6 +8,7 @@ matching OxygenOS smartpa_rotation_cmd_mapping. Releases the accelerometer
 claim across system sleep to avoid unnecessary wakeups during s2idle.
 """
 
+import glob
 import logging
 import signal
 import subprocess
@@ -17,6 +18,7 @@ from gi.repository import Gio, GLib
 
 CARD = "OnePlusPad2"
 CONTROL = "name='Speaker Channel Swap Switch'"
+TOUCH_EDGE_GLOB = "/sys/bus/spi/drivers/novatek-nt36532-ts/*/edge_limit"
 SENSOR_BUS = "net.hadess.SensorProxy"
 SENSOR_PATH = "/net/hadess/SensorProxy"
 SENSOR_IFACE = "net.hadess.SensorProxy"
@@ -43,6 +45,7 @@ class SpeakerRotationDaemon:
         self.claimed = False
         self.sleeping = False
         self.last_swap = None
+        self.last_edge = None
 
         self.login_sub = self.bus.signal_subscribe(
             LOGIN_BUS,
@@ -61,7 +64,24 @@ class SpeakerRotationDaemon:
             self._on_sensor_vanished,
         )
 
+    def _apply_edge_limit(self, orientation: str) -> None:
+        if orientation not in SWAP_MAP or orientation == self.last_edge:
+            return
+        paths = glob.glob(TOUCH_EDGE_GLOB)
+        if not paths:
+            return
+        for path in paths:
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(orientation + "\n")
+            except OSError as err:
+                log.warning("edge_limit write failed (%s): %s", path, err)
+                return
+        self.last_edge = orientation
+        log.info("orientation=%s -> touch edge_limit=%s", orientation, orientation)
+
     def _apply_orientation(self, orientation: str) -> None:
+        self._apply_edge_limit(orientation)
         swap = SWAP_MAP.get(orientation)
         if swap is None or swap == self.last_swap:
             return

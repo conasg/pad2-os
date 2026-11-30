@@ -1,13 +1,14 @@
 # Hardware and feature matrix
 
 Current status snapshot: **November 30, 2026** — running mainline `pad2-linux`
-`7.3.0-caihong` (`685c9c5b2`) with trimmed `caihong_defconfig`, Adreno 750 at
-903 MHz, UFS 4.0 MCQ + GIC ITS ESI + WriteBooster, dual-LED rear flash, GNOME 48
-Trixie `.deb` packages, UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403`
-SMBIOS), UKI `kernel-install` updates, WCD939x stereo built-in microphones,
-rotation-aware speaker L/R swap, userspace RTC offset persistence, pogo keyboard
-BT MAC/handoff, and `caihong-camera 0.4-1` (app-agnostic hardware IFE/IPE/BPS
-ISP + smooth AE/AWB).
+`7.3.0-caihong` (`ff6cde579`) with trimmed `caihong_defconfig`, Adreno 750 at
+903 MHz, UFS 4.0 MCQ + GIC ITS ESI + WriteBooster, dual-LED rear flash, NT36532
+palm rejection / 4-way edge-grip / charger-noise mode, GNOME 48 Trixie `.deb`
+packages (including Mutter hovering-pointer fix), UEFI `d20` (clean C modules,
+`Pad2Sha256`, `OPD2403` SMBIOS), UKI `kernel-install` updates, WCD939x stereo
+built-in microphones, rotation-aware speaker L/R swap, userspace RTC offset
+persistence, pogo keyboard BT MAC/handoff, and `caihong-camera 0.4-1`
+(app-agnostic hardware IFE/IPE/BPS ISP + smooth AE/AWB).
 
 Everything the OnePlus Pad 2 (caihong, OPD2403EEA, project 23978), its accessories and
 the SM8650P can do, and where the Linux port stands on each. Target: commercial quality,
@@ -75,15 +76,15 @@ which means every row should end at "works" or at "not fitted".
 | Night light, colour modes | software | works (GNOME Night Light) | colour-mode profiles optional | P3 |
 | DisplayPort out | USB-C alt mode, USB3/DP combo PHY | bound, **untestable** (no external display hardware available) | WCD939x USB-SS mux in DT (SBU and orientation); deferred until external monitor available | P3 (deferred) |
 | DPMS / screen off | – | works (power key wakes) | – | – |
-| Touch leaves a hovering pointer | – | the last touch point keeps acting as a hovering pointer: GNOME shows the pointer after a wake until the next touch; in full-screen video Firefox keeps its controls up, so caihong-refresh sees moving content and stays at 120 Hz instead of a video rate (2026-10-24) | find where it comes from (Mutter's touch-to-pointer emulation vs Firefox's Wayland touch handling); stock hides the pointer for touch | P2 |
+| Touch leaves a hovering pointer | – | **fixed** (2026-11-30): `gnome/mutter/patches/02-ignore-non-input-pointer-visibility.patch` stops `update_pointer_visibility_from_event()` from flipping pointer visibility back on `DEVICE_ADDED`/`REMOVED`/`ENTER`/`LEAVE` events on wake or touchpad hotplug | – | – |
 
 ## 3. Touch and stylus
 
 | Block | Hardware | Linux now | Needed | Prio |
 |---|---|---|---|---|
-| Touchscreen | NT36532 TDDI over SPI, 10 fingers, firmware from DT `firmware-data-0` | works at every rate | register the input device once (not per probe deferral); touch report rate: stock has no high-rate mode (`high_frame_support 0`), though one review claims 540 Hz | – |
-| Palm rejection | firmware palm flag, edge-grip limit | missing | report `MT_TOOL_PALM`; edge limit; check RubyLegend issue #5 (watchdog panic when a palm covers the screen) | P1 |
-| Charger-noise mode | firmware mode while USB power is present | missing | tell the firmware on power-supply changes (prevents ghost touches while charging) | P2 |
+| Touchscreen | NT36532 TDDI over SPI, 10 fingers, firmware from DT `firmware-data-0` | **works** (2026-11-30): fixed 6-byte high-res slot pressure (`0..255`), WDT (`0xFD`/`0xFE`) & ESD (`0x77`) auto-recovery (`ff6cde579`) | register the input device once (not per probe deferral); touch report rate: stock has no high-rate mode (`high_frame_support 0`) | – |
+| Palm rejection | firmware palm flag, 4-way edge-grip limit | **works** (2026-11-30): `ABS_MT_TOOL_TYPE` + `MT_TOOL_PALM` on firmware palm/hold (`0x05`/`0x06`), 4-orientation edge-grip (`0x79`–`0x7c`) via `edge_limit` synced by `caihong-speaker-rotation` (`ff6cde579`) | – | – |
+| Charger-noise mode | firmware mode while USB power is present | **works** (2026-11-30): in-kernel `power_supply` notifier sends `0x53`/`0x51` host commands (`charger_mode` sysfs, re-applied after `s2idle`/ESD, `ff6cde579`) | – | – |
 | Double-tap to wake | TDDI gesture mode while the panel is off | missing | gesture mode and KEY_WAKEUP; keep TDDI rails up in suspend. Per owner: no wake on tap when the screen is fully off; maybe only when dimmed. So optional | P3 |
 | Game mode, sensitivity, smoothing | firmware tables | missing | optional sysfs knobs | P3 |
 | Stylus input | Stylo 2 via the NT36532: 16384 pressure, tilt ±60°, hover, 2 buttons, pen battery | **missing** | **deferred until the owner has a pen** (none to test with yet). Then: skrimix 0021 + 0075 (pen input device; fix our 1004 early return), `caihong-pen` (BlueZ agent, `pen_type`), and a 120/60/30 Hz VFP family: the pen works only with B2/B3 91/40 (skrimix 0076; stock `ro.oplus.vrr.pencil.support=1`), while our 1009 keeps every rate in the 144 Hz family. See `docs/research/2026-10-24-skrimix-review.md` | P3 (deferred) |

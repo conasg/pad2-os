@@ -1,0 +1,49 @@
+From: Caihong Linux <caihong@localhost>
+Subject: backends: do not show pointer cursor on non-input events
+
+update_last_device_from_event() ignores CLUTTER_DEVICE_ADDED and
+CLUTTER_DEVICE_REMOVED, but update_pointer_visibility_from_event() did
+not filter event types. On a tablet with both a touchscreen and a
+detachable or resumable touchpad, libinput device-added events on wake
+or attach — as well as synthesized crossing events — unconditionally
+forced pointer visibility back to TRUE, overriding
+determine_hotplug_pointer_visibility() and leaving a hovering pointer
+after wake or touch.
+
+Skip device-notify and crossing events in
+update_pointer_visibility_from_event(), and include
+CLUTTER_TOUCHPAD_DEVICE in on_device_added() hotplug visibility updates.
+
+--- a/src/backends/meta-backend.c
++++ b/src/backends/meta-backend.c
+@@ -490,9 +490,10 @@
+   device_type = clutter_input_device_get_device_type (device);
+ 
+   if (!priv->in_init &&
+       (device_type == CLUTTER_TOUCHSCREEN_DEVICE ||
+-       device_type == CLUTTER_POINTER_DEVICE))
++       device_type == CLUTTER_POINTER_DEVICE ||
++       device_type == CLUTTER_TOUCHPAD_DEVICE))
+     {
+       meta_cursor_tracker_set_pointer_visible (priv->cursor_tracker,
+                                                determine_hotplug_pointer_visibility (seat));
+     }
+@@ -1153,10 +1154,18 @@
+   MetaCursorTracker *cursor_tracker = priv->cursor_tracker;
+   ClutterInputDevice *device;
+   ClutterInputDeviceType device_type;
++  ClutterEventType event_type;
+   uint32_t time_ms;
+ 
+   g_warn_if_fail (!priv->in_init);
+ 
++  event_type = clutter_event_type (event);
++  if (event_type == CLUTTER_DEVICE_ADDED ||
++      event_type == CLUTTER_DEVICE_REMOVED ||
++      event_type == CLUTTER_ENTER ||
++      event_type == CLUTTER_LEAVE)
++    return;
++
+   device = clutter_event_get_source_device (event);
+   if (!device)
+     return;
