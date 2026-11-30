@@ -1,0 +1,10 @@
+# /etc/apt/sources.list.d/raspberrypi.sources
+# Raspberry Pi OS Trixie arm64 archive, strictly pinned via 50-raspberrypi-pin
+# to FFmpeg (V4L2 DRM PRIME output for Firefox/mpv) and Chromium (V4L2 stateful
+# decode for H.264/HEVC/VP9/AV1 on Qualcomm Iris VPU33). Everything else is -1.
+Types: deb
+URIs: https://archive.raspberrypi.com/debian/
+Suites: trixie
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/raspberrypi-archive-keyring.gpg

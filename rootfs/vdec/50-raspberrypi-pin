@@ -1,0 +1,16 @@
+# /etc/apt/preferences.d/50-raspberrypi-pin
+# Allow ONLY FFmpeg (V4L2 DRM PRIME) and Chromium (use_v4l2_codec=true) from
+# archive.raspberrypi.com. Everything else (including rpi-*-mods, kernels,
+# firmware) is pinned to -1 and cannot be installed.
+
+Package: ffmpeg libavcodec61 libavcodec-extra61 libavcodec-extra libavdevice61 libavfilter10 libavfilter-extra10 libavfilter-extra libavformat61 libavformat-extra61 libavformat-extra libavutil59 libpostproc58 libswresample5 libswscale8
+Pin: origin archive.raspberrypi.com
+Pin-Priority: 990
+
+Package: chromium chromium-common chromium-sandbox chromium-l10n chromium-driver zenoty
+Pin: origin archive.raspberrypi.com
+Pin-Priority: 990
+
+Package: *
+Pin: origin archive.raspberrypi.com
+Pin-Priority: -1

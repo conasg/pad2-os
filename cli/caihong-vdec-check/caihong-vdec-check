@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only check of Iris VPU33 hardware video decoding on OnePlus Pad 2.
+# Usage: caihong-vdec-check [SECONDS]  (default: 5)
+set -eu
+
+T=${1:-5}
+dec=""
+sys=""
+for n in /sys/class/video4linux/video*; do
+    [ -d "$n" ] || continue
+    if [ "$(cat "$n/name" 2>/dev/null || true)" = "qcom-iris-decoder" ]; then
+        dec="/dev/$(basename "$n")"
+        sys="$n"
+        break
+    fi
+done
+
+if [ -z "$dec" ]; then
+    echo "no qcom-iris-decoder node (iris module loaded? firmware?)" >&2
+    exit 1
+fi
+
+echo "decoder: $dec  runtime_status: $(cat "$sys/device/power/runtime_status" 2>/dev/null || echo '?')"
+echo "processes with $dec open:"
+found=0
+for p in /proc/[0-9]*; do
+    for f in "$p"/fd/*; do
+        if [ "$(readlink "$f" 2>/dev/null || true)" = "$dec" ]; then
+            pid=${p#/proc/}
+            echo "  $pid $(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-110)"
+            found=1
+            break
+        fi
+    done
+done
+[ "$found" = 1 ] || echo "  none (playback is not currently using Iris)"
+
+hz=$(getconf CLK_TCK)
+snap() {
+    for p in /proc/[0-9]*/stat; do
+        read -r l < "$p" 2>/dev/null || continue
+        pid=${l%% *}
+        rest=${l##*) }
+        # shellcheck disable=SC2086
+        set -- $rest
+        echo "$pid $((${12} + ${13}))"
+    done
+}
+tot() {
+    read -r _ a b c d e f g h _ < /proc/stat
+    echo "$((a + b + c + d + e + f + g + h)) $((d + e))"
+}
+
+s1=$(snap)
+t1=$(tot)
+sleep "$T"
+s2=$(snap)
+t2=$(tot)
+# shellcheck disable=SC2086
+set -- $t1; a1=$1; i1=$2
+# shellcheck disable=SC2086
+set -- $t2; a2=$1; i2=$2
+ncpu=$(nproc)
+dt=$((a2 - a1))
+if [ "$dt" -gt 0 ]; then
+    busy=$((100 * ((a2 - a1) - (i2 - i1)) / dt))
+else
+    busy=0
+fi
+echo "total CPU busy over ${T}s: ${busy}% of ${ncpu} CPUs"
+echo "busiest processes (% of one CPU):"
+join <(printf '%s\n' "$s1" | sort -k1,1) <(printf '%s\n' "$s2" | sort -k1,1) |
+    awk -v hz="$hz" -v t="$T" '{d=$3-$2; if (d>0) printf "%d %.0f\n", $1, 100*d/hz/t}' |
+    sort -k2,2nr | head -n 8 | while read -r pid pct; do
+        cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | cut -c1-90 || true)
+        printf "  %4s%%  %6s  %s\n" "$pct" "$pid" "$cmd"
+    done

@@ -228,9 +228,19 @@ objection until clean:
         reads `/sys/class/rtc/rtc0/since_epoch` strictly read-only (per `docs/SAFETY.md`),
         persists the UTC delta in `/var/lib/caihong-rtc/offset`, and restores offline
         boot time cleanly before `time-sync.target`.
-- [ ] **Hardware video decode in browsers**:
-      - Wire Iris VPU33 (V4L2 stateful decode, ~850 fps 1080p) into browser
-        playback (Chromium V4L2 / Firefox VA-API bridge) so streaming avoids CPU decode.
+- [x] **Hardware video decode in browsers** (2026-11-30):
+      - Wired Iris VPU33 (`/dev/video19`, V4L2 stateful M2M) across all three browser/player
+        paths via `rootfs/vdec/` (strictly pinned `archive.raspberrypi.com` Trixie arm64
+        allowing only FFmpeg + Chromium; everything else pinned `-1`), `cli/caihong-vdec-check`,
+        and `rootfs/build-rootfs.sh` (`VDEC=1`):
+        - **Firefox ESR 153**: zero-copy `h264_v4l2m2m` / `hevc_v4l2m2m` via `AV_PIX_FMT_DRM_PRIME`
+          (`libavcodec61 8:7.1.5+rpt2`) + user-overridable `/etc/firefox/policies/policies.json`
+          steering YouTube to H.264 on Iris; live-verified RDD holding `/dev/video19` at ~3% total CPU (1080p60).
+        - **Chromium 156+rpt1**: native `V4L2StatefulVideoDecoder` on Iris for H.264 (3% CPU) and
+          VP9 (1% CPU) at 1080p60 + native Wayland (`/etc/chromium.d/50-caihong-wayland`).
+        - **GNOME Web (WebKitGTK 2.54) & Showtime/Totem**: native GStreamer `v4l2h264dec` /
+          `v4l2h265dec` / `v4l2vp9dec` with HDR VP9/colorimetry support.
+        - Iris cleanly returns to `runtime_status=suspended` after playback with 0 `dmesg` errors.
 - [ ] **Performance & hardware finishing**:
       - [x] **Adreno 750 top speed-bin (903 MHz)** (2026-11-30): `c52f54670` adds
             the factory PineappleP v2 (`soc_id=577`) 903 MHz OPP (`RPMH_REGULATOR_LEVEL_TURBO`,

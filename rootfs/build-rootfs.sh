@@ -16,6 +16,7 @@ OUT=$1; SRC=$2; MODROOT=$3; FWDIR=$4; PUBKEY=$5; SIZE=${6:-10G}
 GNOME=${GNOME:-1}
 DEV=${DEV:-0}
 SUSPEND=${SUSPEND:-1}
+VDEC=${VDEC:-1}
 PKGS_DIR=${PKGS_DIR:-$SRC/out/packages}
 export DEBIAN_FRONTEND=noninteractive
 
@@ -211,6 +212,22 @@ if [ "$GNOME" = 1 ]; then
     echo "warning: no $PKGS_DIR/gnome-settings-daemon/*.deb" >&2
   install_deb_dir "$PKGS_DIR/gnome-shell" "gnome-shell gnome-shell-common" || \
     echo "warning: no $PKGS_DIR/gnome-shell/*.deb" >&2
+
+  # Hardware video decode on Iris VPU33 (GStreamer V4L2 + pinned RPi FFmpeg DRM-PRIME & Chromium V4L2)
+  if [ "$VDEC" = 1 ]; then
+    install -D -m 644 "$SRC/rootfs/vdec/raspberrypi-archive-keyring.gpg" "$R/usr/share/keyrings/raspberrypi-archive-keyring.gpg"
+    install -D -m 644 "$SRC/rootfs/vdec/raspberrypi.sources" "$R/etc/apt/sources.list.d/raspberrypi.sources"
+    install -D -m 644 "$SRC/rootfs/vdec/50-raspberrypi-pin" "$R/etc/apt/preferences.d/50-raspberrypi-pin"
+    install -D -m 644 "$SRC/rootfs/vdec/firefox-policies.json" "$R/etc/firefox/policies/policies.json"
+    install -D -m 644 "$SRC/rootfs/vdec/chromium-wayland.conf" "$R/etc/chromium.d/50-caihong-wayland"
+    install -D -m 755 "$SRC/cli/caihong-vdec-check/caihong-vdec-check" "$R/usr/local/bin/caihong-vdec-check"
+    chroot "$R" apt-get update -qq
+    chroot "$R" apt-get install -y -q --no-install-recommends \
+      gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+      gstreamer1.0-gtk4 gstreamer1.0-tools v4l-utils showtime epiphany-browser \
+      ffmpeg libavcodec61 libavdevice61 libavfilter10 libavformat61 libavutil59 \
+      libpostproc58 libswresample5 libswscale8 chromium chromium-l10n
+  fi
 fi
 
 # Sleep configuration (s2idle via logind + powerkey + sleep-log)
