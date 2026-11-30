@@ -10,5 +10,13 @@ __pycache__/
 *.dSYM/
 /build/
 /out/
+blobs/firmware/*
+!blobs/firmware/.gitkeep
+blobs/uefi/*
+!blobs/uefi/.gitkeep
+blobs/sensors/*
+!blobs/sensors/.gitkeep
+blobs/camera/*
+!blobs/camera/.gitkeep
 blobs/unit/*
 !blobs/unit/.gitkeep
