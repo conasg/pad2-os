@@ -1,11 +1,13 @@
 # Hardware and feature matrix
 
-Current status snapshot: **November 29, 2026** — running mainline `pad2-linux`
-`7.3.0-caihong` (`a000f6e0c`) with trimmed `caihong_defconfig`, GNOME 48 Trixie
-`.deb` packages, UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403` SMBIOS),
-UKI `kernel-install` updates, WCD939x stereo built-in microphones, rotation-aware
-speaker L/R swap, userspace RTC offset persistence, pogo keyboard BT MAC/handoff,
-and `caihong-camera 0.4-1` (app-agnostic hardware IFE/IPE/BPS ISP + smooth AE/AWB).
+Current status snapshot: **November 30, 2026** — running mainline `pad2-linux`
+`7.3.0-caihong` (`685c9c5b2`) with trimmed `caihong_defconfig`, Adreno 750 at
+903 MHz, UFS 4.0 MCQ + GIC ITS ESI + WriteBooster, dual-LED rear flash, GNOME 48
+Trixie `.deb` packages, UEFI `d20` (clean C modules, `Pad2Sha256`, `OPD2403`
+SMBIOS), UKI `kernel-install` updates, WCD939x stereo built-in microphones,
+rotation-aware speaker L/R swap, userspace RTC offset persistence, pogo keyboard
+BT MAC/handoff, and `caihong-camera 0.4-1` (app-agnostic hardware IFE/IPE/BPS
+ISP + smooth AE/AWB).
 
 Everything the OnePlus Pad 2 (caihong, OPD2403EEA, project 23978), its accessories and
 the SM8650P can do, and where the Linux port stands on each. Target: commercial quality,
@@ -44,7 +46,7 @@ which means every row should end at "works" or at "not fitted".
 | SoC low-power states | RPMh CXSD/AOSD, DDR LPM | **never reached** (counts 0) | find the vote holder once the root is local | P1 |
 | Suspend | s2idle (stock uses it) | **works**: local root Debian + GNOME 48 `.deb`s (`7.3.0-caihong`), Power/lid sleep & wake verified with zero initramfs overlay | watchdog pet across suspend; RPMh CXSD/AOSD vote audit | P2 |
 | Watchdog | Gunyah watchdog | works | pet across suspend | P1 |
-| GPU | Adreno 750 (903 MHz max on stock) | works (Turnip Vulkan 1.4, Freedreno GL); devfreq 231-834 MHz | speed-bin (`opp-supported-hw`) for the top clocks; `vdd/vddcx` supply warnings | P2 |
+| GPU | Adreno 750 (903 MHz max on stock) | **works** (2026-11-30): Turnip Vulkan 1.4, Freedreno GL; devfreq 231–903 MHz (`c52f54670`, factory PineappleP v2 `RPMH_REGULATOR_LEVEL_TURBO` OPP + `tuned` 903 MHz ceiling) | `vdd/vddcx` supply warnings | P3 |
 | Video codec | Iris vpu33 | **works** (2026-10-24): OEM `vpu33_4v.mbn` as `updates/qcom/vpu/vpu33_p4.mbn`; GStreamer `v4l2h264dec` decodes 1080p at ~850 fps (H.264/HEVC/VP9/AV1 offered) | browsers: Firefox decodes on the CPU (its Linux path is VA-API, Iris is V4L2); test GNOME's GStreamer players; investigate a VA-API-over-V4L2 route or Firefox's V4L2 support | P1 |
 | ADSP | audio, sensors, battery, Type-C | works | – | – |
 | CDSP / NPU | Hexagon NSP, fastrpc | bound | fastrpc userspace and udev permissions (optional ML offload) | P3 |
@@ -54,7 +56,7 @@ which means every row should end at "works" or at "not fitted".
 | Inline crypto | UFS ICE v4, HWKM v2 | works (raw keys) | fscrypt/LUKS inline for the install; HWKM wrapped keys optional | P2 |
 | QCE crypto engine | `crypto@1dfa000` | masked | none (CPU crypto extensions are faster) | – |
 | RTC | PMK8550, read-only from Linux (SAFETY rule) | **works** (2026-11-29): `caihong-rtc-offset` reads `/sys/class/rtc/rtc0/since_epoch` read-only and persists the UTC offset in `/var/lib/caihong-rtc/offset`, restoring accurate offline boot time before `time-sync.target` | – | – |
-| Storage | SK hynix UFS 3.1 (2 lanes, HS-G4), 6 LUNs | works (HS-G2 at idle with scaling) | MCQ regs in DT, WriteBooster; **never** the stock UFS firmware updater, never RPMB | P2 |
+| Storage | SK hynix UFS 3.1 (`HN8T15DEHKX075`, 2 lanes, HS-G4), 6 LUNs | **works** (2026-11-30): UFS 4.0 MCQ (`11bc9354e`: 8 I/O queues + 1 poll queue, 8 GIC ITS ESI IRQs) + WriteBooster (`wb_on=1`, ~998 MB/s seq write, 82.9k 8-thread 4K read IOPS) + `bQueueDepth=32` shared-queue fix (`685c9c5b2`, 0 OCS errors, `s2idle` verified) | **never** the stock UFS firmware updater, never RPMB | – |
 | microSD | **none** | disabled (patch 1059, untested) | – | – |
 | RAM | 12 GB LPDDR5X | works (10.65 GB visible) | check the reserved-memory carve-outs for unused vendor regions | P3 |
 | Modem, GNSS, IPA | Wi-Fi-only model | n/f | – | – |
@@ -67,7 +69,7 @@ which means every row should end at "works" or at "not fitted".
 | Boot handover | ABL framebuffer to msm | patched, untested: 1050-1058 (skrimix 0024/0080/0082-0088; 0084, 0085, 0086 adapted). Before: dispcc RCG warning with backtrace, backlight blink, a visible blank | test on the device; then consider dropping simpledrm's 1002/1003 votes and the `*_ignore_unused` cmdline once msm holds everything | P2 |
 | Backlight | KTZ8866 master + slave, 11 bit | works | – | – |
 | Auto-brightness, adaptive tone | TCS3701 ALS/colour on the ADSP | missing | sensors (§5), then GNOME auto-brightness; colour temperature adaptation optional | P1 |
-| Panel ESD recovery | error-flag pins gpio86 (DSI0) / gpio43 (DSI1); stock `esd-check-enabled` | missing; the mainline DT wrongly lists them as `te-gpios` | IRQ on the flags, re-init the panel; fix the DT | P2 |
+| Panel ESD recovery | error-flag pins gpio86 (DSI0) / gpio43 (DSI1); stock `esd-check-enabled` | bogus `te-gpios` removed (`c52f54670`); recovery handler still open | IRQ on the flags + upstream DRM panel ESD re-init path | P2 |
 | CABC | panel CABC modes | missing | optional power saving (stock has it on) | P3 |
 | HDR / 10-bit | panel HDR flag, ~600 nits typical / 900 HBM | missing | GNOME HDR on this LCD: low value | P3 |
 | Night light, colour modes | software | works (GNOME Night Light) | colour-mode profiles optional | P3 |
@@ -163,7 +165,7 @@ which means every row should end at "works" or at "not fitted".
 |---|---|---|---|---|
 | Rear | SmartSens SC1320CS 13 MP, AF (Giantec GT9772 VCM), OTP EEPROM 0x50; CSIPHY1, CCI0 m1 | **works** (`caihong-camera 0.3-1` + `pad2-linux` `8c5beb395`): hardware CAMSS IFE + ICP/BPS/IPE offload, continuous AF, smooth 30 Hz linearized AE and Planckian-locus AWB | live tablet qualification of `0.3-1` smooth AE/AWB; refine low-light tuning | P2 |
 | Front | SmartSens SC820CS 8 MP, fixed focus; CSIPHY4, CCI0 m0 | **works** (`caihong-camera 0.3-1` + `pad2-linux` `8c5beb395`): hardware CAMSS IFE + ICP/BPS/IPE offload, smooth 30 Hz linearized AE and Planckian-locus AWB | live tablet qualification of `0.3-1` smooth AE/AWB | P2 |
-| Flash / torch | PM8550 flash LED, 2 sources | bound (one source) | `led-sources = <1>, <2>` | P3 |
+| Flash / torch | PM8550 flash LED, 2 sources | **works** (2026-11-30): `c52f54670` wires `led-sources = <1>, <2>` (`led-max-microamp = 500000`, `flash-max-microamp = 2000000`); live-verified torch pulse with zero faults | – | – |
 | Face unlock | stock: 2D, front camera | – | none (insecure with a 2D camera; Howdy at most) | – |
 
 ## 10. Software parity (no new hardware)

@@ -116,6 +116,12 @@ Verify the Shelf menu renders cleanly, volume/power navigation works, Linux boot
 fastboot flash boot_b out/uefi/d20/candidate/pad2-uefi-d20-avb.img
 ```
 
+> **Note (`slot-successful:b`):** Flashing `boot_b` (or running `fastboot --set-active=b`)
+> resets `slot-successful:b=no` and `slot-retry-count:b=7`. Because Linux does not call
+> Android's `bootctl mark-boot-successful`, every Linux-only reboot decrements the retry
+> counter until the 8th boot triggers ABL's A/B fallback to slot `a`. Boot OxygenOS once
+> after flashing `boot_b` so Android marks `slot-successful:b=yes` permanently.
+
 ### 4.2 Install or Update a Kernel via UKI (No Flashing Required)
 
 Copy the built UKI `.efi` file to the running Debian tablet and install it through `caihong-boot`:

@@ -211,11 +211,22 @@ objection until clean:
       - Wire Iris VPU33 (V4L2 stateful decode, ~850 fps 1080p) into browser
         playback (Chromium V4L2 / Firefox VA-API bridge) so streaming avoids CPU decode.
 - [ ] **Performance & hardware finishing**:
-      - Adreno 750 top speed-bin (`opp-supported-hw`: 903 MHz vs current 834 MHz).
-      - UFS MCQ + WriteBooster for faster storage I/O.
-      - Panel ESD recovery (`gpio86`/`gpio43` error-flag IRQ instead of `te-gpios`).
-      - PM8550/PM8550B BCL (brown-out current limiting) thermal/mitigation zones.
-      - Rear camera flash / torch: wire both PM8550 LED sources (`led-sources = <1>, <2>`).
+      - [x] **Adreno 750 top speed-bin (903 MHz)** (2026-11-30): `c52f54670` adds
+            the factory PineappleP v2 (`soc_id=577`) 903 MHz OPP (`RPMH_REGULATOR_LEVEL_TURBO`,
+            `16500000` kBps, ACD `0x882a5ffd`); `caihong-{balanced,performance}` `tuned`
+            profiles raised to `903000000`; live-verified `cur_freq=903000000`.
+      - [x] **UFS 4.0 MCQ + WriteBooster** (2026-11-30): `11bc9354e` adds SM8650 MCQ
+            MMIO (`0x01da0000`) + GIC ITS MSI (`<&gic_its 0x60>` -> 8 I/O queues + 1 poll
+            queue, 8 per-CPU ESI IRQs); `685c9c5b2` fixes upstream `ufshcd_lu_init()`
+            ignoring `bQueueDepth=32` in MCQ mode (`OCS=4` / `TASK_SET_FULL` -> 0 errors,
+            `998 MB/s` seq write with `wb_on=1`, `82.9k` 8-thread 4K read IOPS, `s2idle` verified).
+      - [x] **Rear camera dual-LED flash / torch** (2026-11-30): `c52f54670` wires both
+            PM8550 channels (`led-sources = <1>, <2>`, `flash-max-microamp = <2000000>`)
+            matching stock `led_flash_rear`; live-verified zero faults.
+      - [ ] Panel ESD recovery (`gpio86`/`gpio43` error-flag IRQ; bogus `te-gpios`
+            removed in `c52f54670`, full recovery awaits upstream DRM panel ESD hook).
+      - [ ] PM8550/PM8550B BCL (brown-out current limiting) — no `qcom,bcl-v5` driver
+            in mainline 7.3 yet.
 
 ### Desktop, Boot & Upstream Polish
 - [ ] **GNOME Shell "Restart into OxygenOS" power-menu action** (one-shot reboot
