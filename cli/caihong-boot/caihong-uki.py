@@ -158,9 +158,7 @@ def cmd_install(args) -> None:
         raise ValueError(f'Invalid installation prefix: {installation}')
     filename = f'{installation}-{release}-{sha[:16]}.efi'
     efi_path = f'\\EFI\\Linux\\{filename}'
-    m = re.search(r'-g([0-9a-f]{7})[0-9a-f]*(?:-dirty)?$', release)
-    default_label = f'Debian {m.group(1)}' if m else f'Debian {release}'
-    label = args.label or default_label
+    label = args.label or 'Debian'
     if len(label) > 60:
         label = label[:60]
 
@@ -250,6 +248,13 @@ def cmd_install(args) -> None:
                 running_release=args.running_release,
             )
 
+        if not args.label:
+            sync_owned_labels(
+                args.tool, slots, installation,
+                preferred_primary=new_num,
+                drop_legacy_linux=False,
+            )
+
         after = run_store_tool(args.tool, ['--list', *slots])
         print(json.dumps({
             'status': 'INSTALLED',
@@ -330,6 +335,124 @@ def prune_retention(tool: str, slots: list[str], linux_fd: int, installation: st
     return pruned_entries, unlinked
 
 
+def rewrite_option_label(option: bytes, new_label: str) -> bytes:
+    """Replace only the UTF-16LE description inside an EFI_LOAD_OPTION, preserving path & args."""
+    import struct
+    if len(option) < 8:
+        raise ValueError('Truncated EFI_LOAD_OPTION')
+    attrs, fp_len = struct.unpack_from('<IH', option, 0)
+    pos = 6
+    while pos + 1 < len(option):
+        if option[pos] == 0 and option[pos + 1] == 0:
+            pos += 2
+            break
+        pos += 2
+    else:
+        raise ValueError('Unterminated EFI_LOAD_OPTION description')
+    tail = option[pos:]
+    if len(tail) < fp_len:
+        raise ValueError('Invalid EFI_LOAD_OPTION file path length')
+    encoded_label = new_label[:60].encode('utf-16le') + b'\x00\x00'
+    return struct.pack('<IH', attrs, fp_len) + encoded_label + tail
+
+
+def sync_owned_labels(
+    tool: str,
+    slots: list[str],
+    installation: str,
+    preferred_primary: int | None = None,
+    drop_legacy_linux: bool = False,
+) -> bool:
+    """Keep owned UKI labels clean ('Debian' for primary, 'Debian (previous)' for rollback).
+
+    Reads the active slot record directly, preserves every non-owned TLV record
+    byte-for-byte, and commits atomically through `boot-store-tool --commit`.
+    """
+    import struct
+    import zlib
+
+    state = run_store_tool(tool, ['--list', *slots])
+    prefix = f'{installation}-'
+    owned_nums = []
+    legacy_linux_nums = set()
+    for entry in state['entries']:
+        if entry.get('kind') == 'linux':
+            legacy_linux_nums.add(entry['number'])
+            continue
+        if entry.get('kind') != 'efi':
+            continue
+        base = efi_basename(entry.get('path', ''))
+        if base and base.startswith(prefix) and base.endswith('.efi'):
+            owned_nums.append(entry['number'])
+
+    if not owned_nums:
+        return False
+
+    # Choose the primary UKI: preferred_primary (newly installed) if present,
+    # otherwise the first owned UKI in BootOrder.
+    primary = preferred_primary if preferred_primary in owned_nums else owned_nums[0]
+    desired_labels = {}
+    for num in owned_nums:
+        desired_labels[num] = 'Debian' if num == primary else 'Debian (previous)'
+
+    remove_nums = legacy_linux_nums if drop_legacy_linux else set()
+    current_labels = {e['number']: e['label'] for e in state['entries']}
+    changed = any(current_labels.get(n) != lbl for n, lbl in desired_labels.items()) or bool(remove_nums)
+    if not changed:
+        return False
+
+    slot_bytes = Path(slots[state['slot']]).read_bytes()
+    payload_len = struct.unpack_from('<I', slot_bytes, 12)[0]
+    payload = slot_bytes[32:32 + payload_len]
+
+    new_records = []
+    at = 0
+    while at + 8 <= len(payload):
+        kind, num, size = struct.unpack_from('<HHI', payload, at)
+        data = payload[at + 8:at + 8 + size]
+        at += 8 + size + (-size) % 4
+        if kind == 1:
+            order = list(struct.unpack(f'<{len(data) // 2}H', data))
+            order = [n for n in order if n not in remove_nums]
+            data = struct.pack(f'<{len(order)}H', *order)
+        elif kind == 4:
+            if num in remove_nums:
+                continue
+            if num in desired_labels:
+                data = rewrite_option_label(data, desired_labels[num])
+        new_records.append(struct.pack('<HHI', kind, num, len(data)) + data + bytes((-len(data)) % 4))
+
+    new_payload = b''.join(new_records)
+    body = 61440
+    slot_size = 65536
+    if len(new_payload) > body - 32:
+        raise RuntimeError('Updated boot-store payload exceeds capacity')
+    gen = state['generation'] + 1
+    pc = zlib.crc32(new_payload)
+    head = struct.pack('<8sIIQI', b'PAD2BST1', 1, len(new_payload), gen, pc)
+    hc = zlib.crc32(head)
+    foot = struct.pack('<8sQII', b'PD2DONE1', gen, hc, pc)
+    foot += struct.pack('<I', zlib.crc32(foot))
+    encoded = head + struct.pack('<I', hc) + new_payload + bytes(body - 32 - len(new_payload)) + foot + bytes(slot_size - body - len(foot))
+
+    with tempfile.TemporaryDirectory(prefix='pad2-sync-') as td:
+        snap = Path(td) / 'snapshot.bin'
+        snap.write_bytes(encoded)
+        run_store_tool(tool, ['--commit', *slots, str(snap)])
+    return True
+
+
+def cmd_sync_labels(args) -> None:
+    esp = Path(args.esp_mount)
+    slots = [str(esp / 'EFI/PAD2/BOOT0.BIN'), str(esp / 'EFI/PAD2/BOOT1.BIN')]
+    changed = sync_owned_labels(
+        args.tool, slots, args.installation,
+        drop_legacy_linux=args.drop_legacy_linux,
+    )
+    after = run_store_tool(args.tool, ['--list', *slots])
+    print(json.dumps({'status': 'UPDATED' if changed else 'UNCHANGED', 'registry': after}, indent=2))
+
+
 def cmd_remove(args) -> None:
     esp = Path(args.esp_mount)
     linux_dir = esp / 'EFI/Linux'
@@ -345,6 +468,8 @@ def cmd_remove(args) -> None:
         raise SystemExit(f'Refusing to remove currently running kernel UKI {base} (pass --force to override)')
 
     after = run_store_tool(args.tool, ['--remove', *slots, str(args.number)])
+    sync_owned_labels(args.tool, slots, args.installation, drop_legacy_linux=False)
+    after = run_store_tool(args.tool, ['--list', *slots])
     unlinked = []
     if base and linux_dir.is_dir():
         referenced = {
@@ -398,6 +523,12 @@ def main() -> None:
     pr.add_argument('--running-release', default=None)
     pr.add_argument('--force', action='store_true')
 
+    ps = sub.add_parser('sync-labels')
+    ps.add_argument('--esp-mount', required=True)
+    ps.add_argument('--tool', default='/usr/local/sbin/boot-store-tool')
+    ps.add_argument('--installation', default=INSTALLATION_DEFAULT)
+    ps.add_argument('--drop-legacy-linux', action='store_true')
+
     args = p.parse_args()
     if args.cmd == 'verify':
         cmd_verify(args)
@@ -405,6 +536,8 @@ def main() -> None:
         cmd_install(args)
     elif args.cmd == 'remove':
         cmd_remove(args)
+    elif args.cmd == 'sync-labels':
+        cmd_sync_labels(args)
 
 
 if __name__ == '__main__':

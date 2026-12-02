@@ -121,6 +121,8 @@ def main():
         r1 = run_helper('install', '--image', uki1, *common)
         assert r1['status'] == 'INSTALLED' and r1['registry']['order'][0] == 0  # Android stays default!
         assert r1['registry']['timeout'] == 5
+        labels1 = {e['number']: e['label'] for e in r1['registry']['entries']}
+        assert labels1[r1['entry_number']] == 'Debian', labels1
 
         r1_dup = run_helper('install', '--image', uki1, *common)
         assert r1_dup['already_present'] is True
@@ -129,6 +131,9 @@ def main():
         uki2.write_bytes(make_synthetic_uki('7.3.0-caihong-v2', b'kernel-v2'))
         r2 = run_helper('install', '--image', uki2, *common)
         assert r2['pruned_entries'] == [] and r2['unlinked_files'] == []
+        labels2 = {e['number']: e['label'] for e in r2['registry']['entries']}
+        assert labels2[r2['entry_number']] == 'Debian', labels2
+        assert labels2[r1['entry_number']] == 'Debian (previous)', labels2
 
         # 3. Install v3 while pretending v1 is currently RUNNING -> must protect v1 AND prune v2 instead!
         uki3 = tmp / 'v3.efi'
@@ -141,8 +146,19 @@ def main():
         assert not (esp / 'EFI/Linux' / r2['filename']).exists()
         assert (esp / 'EFI/Linux/thirdparty.efi').is_file()
         assert r3['registry']['order'][0] == 0  # Android still default!
+        labels3 = {e['number']: e['label'] for e in r3['registry']['entries']}
+        assert labels3[r3['entry_number']] == 'Debian', labels3
+        assert labels3[r1['entry_number']] == 'Debian (previous)', labels3
+        assert labels3[9] == 'Other OS', labels3  # third-party label untouched!
 
-        # 4. uki-remove refuses running kernel without --force, removes v3 cleanly, preserves third-party.
+        # 3b. sync-labels --drop-legacy-linux removes legacy kind='linux' cleanly while keeping Android & third-party.
+        sl = run_helper('sync-labels', '--esp-mount', esp, '--tool', tool, '--drop-legacy-linux')
+        assert sl['status'] == 'UPDATED', sl
+        kinds = {e['kind'] for e in sl['registry']['entries']}
+        assert 'linux' not in kinds and 'android' in kinds, sl
+        assert any(e['number'] == 9 and e['label'] == 'Other OS' for e in sl['registry']['entries']), sl
+
+        # 4. uki-remove refuses running kernel without --force, removes v3 cleanly, promotes v1 back to 'Debian'.
         run_helper('remove', '--number', r1['entry_number'], '--esp-mount', esp,
                    '--tool', tool, '--running-release', '7.3.0-caihong-v1', ok=False)
         rem = run_helper('remove', '--number', r3['entry_number'], '--esp-mount', esp,
@@ -150,6 +166,8 @@ def main():
         assert rem['unlinked_files'] == [r3['filename']]
         assert not (esp / 'EFI/Linux' / r3['filename']).exists()
         assert (esp / 'EFI/Linux/thirdparty.efi').is_file()
+        labels4 = {e['number']: e['label'] for e in rem['registry']['entries']}
+        assert labels4[r1['entry_number']] == 'Debian', labels4
 
         print('PASS: caihong-uki end-to-end verification, atomic install, running-kernel protection, retention & removal')
 

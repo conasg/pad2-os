@@ -205,6 +205,20 @@ uki_remove() {
     printf '%s\n' "$out"
 }
 
+uki_sync_labels() {
+    drop=""
+    [ "${1:-}" = "--drop-legacy-linux" ] && drop="--drop-legacy-linux"
+    [ -f "$UKI_HELPER" ] || die "missing UKI helper: $UKI_HELPER"
+    esp_open
+    out=$(python3 -I "$UKI_HELPER" sync-labels \
+        --esp-mount "$MNT" \
+        --tool "$TOOL" \
+        $drop)
+    esp_close
+    status
+    printf '%s\n' "$out"
+}
+
 case "${1:-}" in
     status) status ;;
     default) set_default "${2:-}" ;;
@@ -212,6 +226,7 @@ case "${1:-}" in
     uki-list) uki_list ;;
     uki-install) shift; uki_install "$@" ;;
     uki-remove) shift; uki_remove "$@" ;;
+    uki-sync-labels) shift; uki_sync_labels "$@" ;;
     restart)
         # One-time, nothing stored: the PMIC restart reason (SDAM1 byte 0x48 = PMK8550 0x7148,
         # stored shifted left by one, as Android's reboot-mode writes it), then a reboot.
