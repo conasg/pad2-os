@@ -180,7 +180,25 @@ new_init = (
 )
 upt.write_text(once(ut, old_init, new_init))
 
-# 4d. AArch64 fault register dump on framebuffer serial port
+# 4d. Defense-in-depth read-only storage from birth:
+#     (1) ScsiDiskDxe marks every disk Media->ReadOnly = TRUE immediately before
+#         PartitionDxe/Fat can bind (only Pad2SetKpocFlag unlocks oplusreserve1
+#         briefly alongside Pad2UfsHc.h's hardware doorbell write guard).
+#     (2) PartitionDxe never attempts automatic GPT repair writes (e.g. when ABL
+#         fastboot updates primary GPT slot attributes on sde before backup sync).
+sd = Path('Mu_Basecore/MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDisk.c')
+sdt = sd.read_text().replace('\r\n', '\n')
+old_ro = '    if (WriteProtectionEnabled) {\n      ScsiDiskDevice->BlkIo.Media->ReadOnly = TRUE;\n    }'
+new_ro = '    (VOID)WriteProtectionEnabled;\n    ScsiDiskDevice->BlkIo.Media->ReadOnly = TRUE;'
+sd.write_text(once(sdt, old_ro, new_ro))
+
+gpt = Path('Mu_Basecore/MdeModulePkg/Universal/Disk/PartitionDxe/Gpt.c')
+gptt = gpt.read_text().replace('\r\n', '\n')
+old_repair = '  if (!PartitionRestoreGptTable (BlockIo, DiskIo, PrimaryHeader)) {'
+new_repair = '  if (TRUE || !PartitionRestoreGptTable (BlockIo, DiskIo, PrimaryHeader)) {'
+gpt.write_text(once(gptt, old_repair, new_repair))
+
+# 4e. AArch64 fault register dump on framebuffer serial port
 C = 'SystemContext.SystemContextAArch64->'
 fault_line = (
     f'  CharCount = AsciiSPrint (Buffer, sizeof (Buffer), "X0 %lx X1 %lx LR %lx SP %lx\\n", '

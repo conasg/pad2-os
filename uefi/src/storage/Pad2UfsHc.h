@@ -143,7 +143,9 @@ Pad2UfsEnforceDoorbellPolicy (
     if (Trans == 0x01) {
       /* SCSI COMMAND UPIU */
       if (!Pad2UfsScsiOpAllowed (Req[16])) {
-        Pad2Stop (L"Blocked unauthorized UFS write command", EFI_ACCESS_DENIED);
+        CHAR16 Msg[96];
+        UnicodeSPrint (Msg, sizeof (Msg), L"Blocked UFS SCSI op 0x%02x on LUN 0x%02x", Req[16], Req[2]);
+        Pad2Stop (Msg, EFI_ACCESS_DENIED);
       }
       continue;
     }
