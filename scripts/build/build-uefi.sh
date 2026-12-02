@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Build the OnePlus Pad 2 UEFI d20 boot image cleanly from source + blobs/.
+# Build the OnePlus Pad 2 zero-blob open-source UEFI Shelf boot image from source.
 #
 # Usage:
 #   PAD2_STOCK_BOOT=/path/to/stock-boot.img bash scripts/build/build-uefi.sh [OUTDIR]

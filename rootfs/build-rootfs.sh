@@ -250,7 +250,11 @@ else
   fi
 fi
 
-printf 'tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0\n' > "$R/etc/fstab"
+mkdir -p "$R/boot"
+cat > "$R/etc/fstab" <<'EOF'
+tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0
+PARTLABEL=esp /boot vfat ro,noauto,x-systemd.automount,x-systemd.idle-timeout=15s,nodev,nosuid,noexec,nofail 0 0
+EOF
 mkdir -p "$R/etc/systemd/system.conf.d"
 printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$R/etc/systemd/system.conf.d/10-caihong.conf"
 

@@ -301,8 +301,9 @@ objection until clean:
         OxygenOS version given only `--stock boot.img`.
 - [ ] **Cleanup & docs refresh**:
       - Evolve `tablet-settings` (retire anything GNOME Settings handles natively).
-      - Refresh older bringup rows in `docs/HARDWARE.md` (Bluetooth, lid switch,
-        local install, cameras, sensors, etc.) so it matches live reality.
+      - [x] Refresh `README.md`, `docs/SAFETY.md`, `docs/INSTALL.md`, and `docs/HARDWARE.md`
+            with public-release risk disclaimers, stock-tablet dual-boot walkthrough, and
+            updated assistive scripts (`extract-blobs.sh`, `gpt-linux.py`, `provision-esp.sh`).
 
 ### Deferred (no hardware available)
 - [ ] **External displays (USB-C DisplayPort Alt Mode)** — no external display available to test.

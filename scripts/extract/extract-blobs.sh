@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Extract all required proprietary runtime & build blobs for the OnePlus Pad 2
-# (caihong, OPD2403EEA) into blobs/ from your own device backup and stock OTA.
+# Extract all required proprietary Linux runtime blobs for the OnePlus Pad 2
+# (caihong, OPD2403) into blobs/ from your own device backup and stock OTA.
+#
+# Note: The open-source UEFI Shelf bootloader (uefi/) requires ZERO Qualcomm
+# DXE blobs — only your own stock-boot.img (copied to blobs/unit/stock-boot.img).
 #
 # Usage:
 #   bash scripts/extract/extract-blobs.sh \
 #     --backup /path/to/device-backup \
-#     --ota /path/to/OPD2403EEA_16.0.5.1301_OTA.zip \
+#     --ota /path/to/stock_OTA.zip \
 #     [--wlan-mac xx:xx:xx:xx:xx:xx] \
-#     [--skip-uefi] [--skip-sensors]
+#     [--skip-sensors]
 #
 # Offline device backup is produced by:
 #   scripts/extract/backup_partitions.sh /path/to/device-backup
@@ -22,7 +25,6 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BACKUP=""
 OTA=""
 WLAN_MAC="${WLAN_MAC:-}"
-SKIP_UEFI=0
 SKIP_SENSORS=0
 
 while [ $# -gt 0 ]; do
@@ -30,10 +32,10 @@ while [ $# -gt 0 ]; do
     --backup) BACKUP=$2; shift 2 ;;
     --ota) OTA=$2; shift 2 ;;
     --wlan-mac) WLAN_MAC=$2; shift 2 ;;
-    --skip-uefi) SKIP_UEFI=1; shift ;;
+    --skip-uefi) shift ;; # deprecated no-op: UEFI Shelf is zero-blob
     --skip-sensors) SKIP_SENSORS=1; shift ;;
     -h|--help)
-      sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
@@ -54,18 +56,25 @@ sha256_check() {
   fi
 }
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/pad2-extract.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 OUT_FW="$ROOT/blobs/firmware"
 OUT_SEN="$ROOT/blobs/sensors"
-OUT_UEFI="$ROOT/blobs/uefi"
 OUT_UNIT="$ROOT/blobs/unit"
 mkdir -p "$OUT_FW/qcom/sm8650/oneplus/caihong" "$OUT_FW/qcom/caihong" \
          "$OUT_FW/ath12k/WCN7850/hw2.0" "$OUT_FW/qca" "$OUT_FW/updates/qcom/vpu" \
          "$OUT_UNIT"
 
-echo "[extract] 1/5 ADSP, CDSP, Adreno GPU/GMU, BT, Iris VPU, Camera ICP..."
+echo "[extract] 1/4 ADSP, CDSP, Adreno GPU/GMU, BT, Iris VPU, Camera ICP..."
 cp "$FW_SRC"/vendor_firmware_mnt/image/adsp* "$FW_SRC"/vendor_firmware_mnt/image/cdsp* "$OUT_FW/qcom/sm8650/"
 cp "$FW_SRC"/vendor_firmware/gen70900_* "$FW_SRC"/vendor_firmware/gmu_gen70900.bin "$OUT_FW/qcom/"
 cp "$FW_SRC"/vendor_bt_firmware/image/hmtbtfw20.tlv "$FW_SRC"/vendor_bt_firmware/image/hmtnv20.b* "$OUT_FW/qca/"
@@ -105,13 +114,16 @@ for r in 640x480 3264x2448 4208x3120; do
     -o "$OUT_FW/qcom/sm8650/$f"
 done
 (cd "$OUT_FW" && sha256_check) <<'SUMS'
-017b854fb15f6f0889718065291f89d0e9624008906d17eed966ce6cd2d620ee  qcom/sm8650/CAMERA_ICP.mbn
 ba1ac810e7da1c9b0f5a3699e685092ab814d8a1b96539adbea7c2c679144e5e  qcom/sm8650/bps-striping-bggr10-nv12-640x480.bin
 bbb53931e0aa59260c0d088fe987be6260bfe214188f64ed8cd34c21fcce555a  qcom/sm8650/bps-striping-bggr10-nv12-3264x2448.bin
 1a4181312c0c202901d1497fcb0189ea0ca2305236fd9ee0f4ec705902ee47c4  qcom/sm8650/bps-striping-bggr10-nv12-4208x3120.bin
 SUMS
+ICP_SUM=$(sha256_of "$OUT_FW/qcom/sm8650/CAMERA_ICP.mbn")
+if [ "$ICP_SUM" != "017b854fb15f6f0889718065291f89d0e9624008906d17eed966ce6cd2d620ee" ]; then
+  echo "  note: CAMERA_ICP.mbn sha256=$ICP_SUM (differs from OxygenOS 16.0.5.1301 reference; expected on other OTA versions)" >&2
+fi
 
-echo "[extract] 2/5 Audio topology + per-unit speaker calibration (persist.img)..."
+echo "[extract] 2/4 Audio topology + per-unit speaker calibration (persist.img)..."
 PERSIST="$BACKUP/partitions/persist.img"
 [ -f "$PERSIST" ] || { echo "Missing $PERSIST" >&2; exit 1; }
 cp "$PERSIST" "$TMP/persist.img"
@@ -137,7 +149,7 @@ print("  aw_cali.bin RE (mOhm):", *re_vals)
 PYEOF
 install -m 600 "$TMP/audio-out/aw_cali.bin" "$OUT_UNIT/aw_cali.bin"
 
-echo "[extract] 3/5 WCN7850 Wi-Fi (ODM board data + OEM firmware) & OTA sensor configs..."
+echo "[extract] 3/4 WCN7850 Wi-Fi (ODM board data + OEM firmware) & OTA sensor configs..."
 mkdir -p "$TMP/ota" "$TMP/erofs-out"
 python3 -I "$ROOT/scripts/lib/ota_extract.py" "$OTA" "$TMP/ota" odm,vendor >/dev/null
 chmod 444 "$TMP/ota/odm.img" "$TMP/ota/vendor.img"
@@ -193,7 +205,7 @@ PYEOF
   touch "$OUT_SEN/.gitkeep"
 fi
 
-echo "[extract] 4/5 Per-unit identity (stock boot.img, BT/WLAN MAC)..."
+echo "[extract] 4/4 Per-unit identity (stock boot.img, BT/WLAN MAC)..."
 for cand in "$BACKUP/partitions/boot_b.img" "$BACKUP/partitions/boot_a.img"; do
   if [ -f "$cand" ]; then
     install -m 600 "$cand" "$OUT_UNIT/stock-boot.img"
@@ -216,23 +228,6 @@ if [ -n "$WLAN_MAC" ]; then
   echo "  wlan_mac saved to blobs/unit/wlan_mac"
 fi
 
-if [ "$SKIP_UEFI" = 0 ]; then
-  echo "[extract] 5/5 Rebasing stock UEFI DXEs from uefi partition..."
-  UEFI_IMG=""
-  for cand in "$BACKUP/partitions/uefi_b.img" "$BACKUP/partitions/uefi_a.img"; do
-    [ -f "$cand" ] && { UEFI_IMG=$cand; break; }
-  done
-  [ -n "$UEFI_IMG" ] || { echo "Missing uefi_b.img / uefi_a.img in $BACKUP/partitions/" >&2; exit 1; }
-  python3 -I "$ROOT/scripts/lib/fv_extract.py" "$UEFI_IMG" "$TMP/uefi-fv" >/dev/null
-  git clone -q https://github.com/Axiang-dev/uefi-caihong.git "$TMP/uefi-caihong"
-  git -C "$TMP/uefi-caihong" checkout -q ab99def46d0389743cc95ba2645221373768f2a7
-  python3 -I "$ROOT/uefi/rebase_binaries.py" \
-    "$TMP/uefi-caihong/Binaries/caihong" "$TMP/uefi-fv" "$TMP/uefi-rebased" >/dev/null
-  rm -rf "$OUT_UEFI/MdeModulePkg" "$OUT_UEFI/QcomPkg" "$OUT_UEFI/RawFiles"
-  cp -a "$TMP/uefi-rebased/." "$OUT_UEFI/"
-  touch "$OUT_UEFI/.gitkeep"
-fi
-
-chmod -R u+w,go+rX "$OUT_FW" "$OUT_SEN" "$OUT_UEFI"
+chmod -R u+w,go+rX "$OUT_FW" "$OUT_SEN"
 echo "[extract] Done! Blob sizes:"
-du -sh "$OUT_FW" "$OUT_SEN" "$OUT_UEFI" "$ROOT/blobs/camera" "$OUT_UNIT" 2>/dev/null || true
+du -sh "$OUT_FW" "$OUT_SEN" "$ROOT/blobs/camera" "$OUT_UNIT" 2>/dev/null || true

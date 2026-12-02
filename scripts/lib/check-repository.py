@@ -22,8 +22,10 @@ for record in files:
     metadata, name = record.split('\t', 1)
     oid = metadata.split()[1]
     size = int(sizes[oid])
-    if '/build/' in name or name.startswith('caihong-boot/build/'):
+    if name.startswith(('out/', 'build/', 'caihong-boot/build/')):
         errors.append('Generated build directory is tracked: ' + name)
+    if name.startswith('blobs/') and not name.endswith(('/.gitkeep', '/README.md')):
+        errors.append('Proprietary blob file is tracked: ' + name)
     if size > 25 * 1024**2:
         errors.append(f'File exceeds the 25 MiB source limit: {name}')
     if name.endswith(('.img', '.deb', '.ko', '.o', '.pyc')):

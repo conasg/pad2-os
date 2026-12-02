@@ -67,7 +67,11 @@ for i in $(seq 1 100); do dev=$(find_linux) && break; dev=""; sleep 0.2; done
 [ "$(dd if=/dev/$dev bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' ')" = 53ef ] || fail "Linux partition is not ext4"
 label=$(dd if=/dev/$dev bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')
 uuid=$(dd if=/dev/$dev bs=1 skip=1128 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n')
-[ "$label" = caihong-root ] && [ "$uuid" = 9edddcf08018406ba5f3a00ce3699675 ] || fail "Existing Linux filesystem identity changed"
+[ "$label" = caihong-root ] || fail "Linux partition label is '$label', expected 'caihong-root'"
+want_uuid=$(sed -n 's/.*pad2\.root_uuid=\([0-9a-fA-F-]*\).*/\1/p' /proc/cmdline | tr -d '-' | tr 'A-F' 'a-f')
+if [ -n "$want_uuid" ] && [ "$uuid" != "$want_uuid" ]; then
+  fail "Linux filesystem UUID '$uuid' does not match pad2.root_uuid='$want_uuid'"
+fi
 mkdir -p /newroot
 mount -t ext4 -o rw,noatime "/dev/$dev" /newroot || fail "Debian root mount"
 [ -x /newroot/sbin/init ] || fail "Debian init missing"
