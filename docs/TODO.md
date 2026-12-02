@@ -287,6 +287,18 @@ objection until clean:
         and `uefi/run-tests.sh` (all 14 ASan/UBSan C & Python host tests passing).
       - Verified clean `d20` rebuild matches golden `SILICIUM_UEFI.fd-bootshim` and
         `pad2-uefi-d20-avb.img` bit-for-bit.
+- [x] **Bootloader (`uefi/`) Tier B — 100% open-source, zero-blob, SKU-agnostic UEFI Shelf** (2026-12-02):
+      - Replaced all ~35 proprietary Qualcomm DXEs, all 6 binary shims (`uefi/shims/`),
+        and the 43.3 MB ADSP bundle with 100% open-source upstream EDK2 + Project Mu
+        (`Pad2UfsHc.h` + `UfsPassThruDxe` → `ScsiBusDxe` → `ScsiDiskDxe` → `DiskIoDxe`
+        → `PartitionDxe` → `Fat`, `FdtRamManagerLib`, `Pad2SmBiosTableLib`).
+      - Hardware-verified on live OnePlus Pad 2 via RAM-boot (`pad2-uefi-shelf-avb.img`):
+        Debian 7.3 UKI (`10,634 MiB` full RAM, `OPD2403`/`SM8650P` SMBIOS, 0 failed units,
+        0 deferred devices, 0 SMMU preserved mappings / faults, UFS MCQ 9 queues),
+        OxygenOS native handoff, Fastboot, and cable-attached Shut down (`allow_kpoc`
+        via SKU-agnostic `oplusreserve1` discovery + hardware doorbell write guard).
+      - Single-pass ~45 s Docker build (`uefi/build.py`); works on any Pad 2 SKU and
+        OxygenOS version given only `--stock boot.img`.
 - [ ] **Cleanup & docs refresh**:
       - Evolve `tablet-settings` (retire anything GNOME Settings handles natively).
       - Refresh older bringup rows in `docs/HARDWARE.md` (Bluetooth, lid switch,

@@ -85,29 +85,12 @@ READ_LOCK_STATUS   = TRUE
   !include Include/DXE.inc
   !include Include/RAW.inc
 
-  # RAM Manager
+  # RAM Manager (open-source FdtRamManagerLib)
   INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
 
-  # SmBios
+  # SmBios (open-source Pad2SmBiosTableLib)
   INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
   INF SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf
-
-  # ACPI
-  #INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
-  #INF MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf
-  #INF RuleOverride = ACPITABLE caihong/AcpiTables.inf
-
-  # IORT DT
-  INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
-
-  # Device Tree
-  #INF EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
-  #FILE FREEFORM = 25462CDA-221F-47DF-AC1D-259CFAA4E326 {
-  #  SECTION RAW = caihongPkg/FdtBlob/lanai-oneplus-caihong.dtb
-  #  SECTION UI = "DeviceTreeBlob"
-  #}
-
-  !include QcomPkg/Extra.fdf.inc
 
 [FV.FVMAIN_COMPACT]
 FvAlignment        = 8

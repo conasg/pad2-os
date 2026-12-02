@@ -32,26 +32,30 @@ pad2-os
 XBL (stock, untouched)
   └─► ABL (stock, untouched)
         ├─► Normal / reboot / Linux-restart (oplusboot.mode=modem)
-        │     └─► boot_b: Android boot v4 + PAD2EFI3 + AVB (UEFI d20)
-        │           ├── BootShim.S → SEC (stage-5 cache-enabled screen blank)
-        │           ├── DXE (fast-start: QcomChargerDxe/ChargerExDxe deferred to on-demand USB)
+        │     └─► boot_b: Android boot v4 + PAD2EFI3 + AVB (Zero-Blob Open-Source UEFI Shelf)
+        │           ├── BootShim.S → SEC (stage-5 cache-enabled screen blank, preserves ABL FDT)
+        │           ├── DXE (100% open-source EDK2 + SiliciumPkg; 0 proprietary Qualcomm DXEs)
+        │           │     ├── FdtRamManagerLib (reads ABL FDT /memory for 8/12/16 GB RAM)
+        │           │     ├── Pad2SmBiosTableLib (OnePlus Pad 2 / OPD2403 / SM8650P)
+        │           │     └── UfsPassThruDxe → ScsiBusDxe → ScsiDiskDxe → DiskIoDxe → PartitionDxe → Fat
         │           └── BdsDxe / Pad2RamBoot.c (uefi/src/menu/)
-        │                 ├── Read-only UFS probe (stock UFSDxe + Media->ReadOnly=TRUE)
+        │                 ├── Open-source SM8650 UFS + apps_smmu HC (Pad2UfsHc.h, doorbell write guard)
         │                 ├── Dual-slot CRC-checked ESP boot store (BOOT0.BIN / BOOT1.BIN)
-        │                 ├── Shelf UI (4 icons/page, volume/power keys, 5 s countdown)
+        │                 ├── Shelf UI (4 icons/page, raw SPMI volume/power keys, 5 s countdown)
         │                 ├── [Linux UKI]  → systemd-stub PE (\EFI\Linux\*.efi) → Debian 13
         │                 ├── [Linux raw]  → Pad2Sha256-verified \EFI\PAD2\LINUX\* → Debian 13
         │                 ├── [Android]    → Pad2BootAndroidNative() with saved ABL FDT + initrd
-        │                 ├── [USB disk]   → On-demand ADSP/PMIC-GLink/xHCI host session + safe teardown
         │                 └── [Power]      → Native allow_kpoc shutdown, Reboot, or Fastboot
+        │                       (all OS handoffs quiesce UFSHCI + disconnect apps_smmu SMR[106] at ExitBootServices)
         └─► Charger / alarm / crash oplusboot.mode
               └─► Quiet passthrough to Pad2BootAndroidNative() (stock handling preserved)
 ```
 
 ### Key Bootloader Design Properties
+- **Zero proprietary DXEs & SKU-agnostic**: Boots entirely on open-source EDK2 + Project Mu with 0 Qualcomm DXEs, 0 binary shims, and 0 ADSP firmware bundle. `Pad2UfsHc.h` wakes UFS 4.0 from ABL's `UFS-PowerDown` (`0x33` → `0x11` Active via `START STOP UNIT` on `WLUN 0xD0`), configures a temporary `apps_smmu` bypass SMR for SID `0x60` (preserving Display MDSS `SMR[4]`), and enforces a hardware-level doorbell write guard. `FdtRamManagerLib` discovers DRAM from ABL's FDT so 8/12/16 GB RAM and 128/256/512 GB UFS SKUs work on any OxygenOS version.
 - **No runtime NVRAM writes**: Qualcomm's `uefivarstore` is never written by UEFI or Linux. Boot entries live in two alternating 64 KiB CRC32-protected slots (`\EFI\PAD2\BOOT0.BIN` and `BOOT1.BIN`) on the ESP; a torn write automatically falls back to the previous generation.
 - **No OpenSSL in BDS**: `Pad2Sha256.h` provides self-contained SHA-256 with a runtime `ID_AA64ISAR0_EL1` / `CPACR_EL1` probe for ARMv8 Crypto (`FEAT_SHA256`) and portable C fallback. Neither `OpensslPkg` nor `BaseCryptLib` is linked into `BdsDxe`.
-- **Single-source C modules**: `uefi/src/` holds canonical C sources (`src/menu/`, `src/storage/`, `src/usb/`, `src/shutdown/`), with Qualcomm DXE binary shims isolated under `uefi/shims/` and Mu-Silicium upstream setup under `uefi/mu/`. `uefi/build.py` applies only 4 minimal Mu-Silicium upstream tweaks (top-left `GraphicsConsole.c`, `BootShim.S` marker strip, fast-start charger deferral, AArch64 fault register dump) plus DSP stop isolation.
+- **Single-source C modules**: `uefi/src/` holds canonical C sources (`src/menu/`, `src/storage/`) and `uefi/mu/` holds the open-source `caihongPkg` + Mu-Silicium setup. `uefi/build.py` compiles in a single ~45 s Docker pass with only 4 minimal upstream Mu/EDK2 tweaks (top-left `GraphicsConsole.c`, `BootShim.S` marker strip, `UfsPassThruDxe` UFS 4.0 Query `DD=0` / pre-init `fDeviceInit`, and AArch64 fault register dump).
 - **Flashing-free kernel updates**: `scripts/build/build-uki.sh` + `cli/caihong-boot/caihong-uki.py` + `90-caihong-uki.install` package kernel + DTB + initramfs + cmdline into standard ARM64 UKIs with atomic two-version retention on the ESP.
 
 ---

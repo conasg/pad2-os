@@ -1,47 +1,55 @@
-# OnePlus Pad 2 (`caihong`) UEFI Bootloader (`d20`)
+# OnePlus Pad 2 UEFI Shelf Bootloader (`caihong`)
 
-Self-contained source build for the OnePlus Pad 2 dual-boot UEFI Shelf menu:
-boots ARM64 Unified Kernel Images (UKIs) from the Linux ESP, preserves native
-OxygenOS handoff, supports USB host booting, and handles clean ADSP/PMIC
-shutdown — built entirely from source + pinned stock blobs inside Docker.
+**100% open-source, zero-blob, SKU-agnostic UEFI bootloader** for the OnePlus Pad 2 (`OPD2403`, SM8650P).
 
-> Read [`docs/SAFETY.md`](../docs/SAFETY.md) before testing or flashing any
-> UEFI image. Every change must be RAM-booted (`fastboot boot`) before touching
-> `boot_b`.
+- **0 proprietary Qualcomm DXEs** — boots purely on upstream EDK2 + Project Mu / SiliciumPkg
+- **0 binary shims** and **0 ADSP firmware bundle**
+- **0 OxygenOS version or SKU lock-in** — works across 8/12/16 GB RAM, 128/256/512 GB UFS, and any OxygenOS version (EEA/IN/NA/CN); users only supply their own `stock-boot.img` for native OxygenOS handoff
 
-## Directory Layout
+## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `build.py` | End-to-end offline builder (`scripts/build/build-uefi.sh` wrapper). Packs the 60 ADSP firmware segments, builds the 5 Qualcomm DXE shims + 6 standard EDK2 drivers + `d20` Shelf firmware in Docker, and packages an AVB-signed Android boot v4 image (`PAD2EFI3`). |
-| `src/menu/` | Canonical `d20` Shelf menu C sources (`Pad2RamBoot.c`, `Pad2ManagedMenu.h`, `Pad2StorageProbe.h`, `Pad2PowerActions.h`, `Pad2MenuRender.h`, `Pad2MenuPolicy.h`, `Pad2Payload.h`, `Pad2Sha256.h`, `Pad2ShelfIcons.h`, `Pad2KpocFlag.h`, `Pad2RebootReason.h`). |
-| `src/storage/` | Dual-slot CRC-protected boot-entry store (`BOOT0.BIN`/`BOOT1.BIN`), GPT parser, external Linux file loader, and userspace `boot-store-tool.c`. |
-| `src/usb/` | On-demand USB host stack, power session management, DSP stop policy, and USB boot audit. |
-| `src/shutdown/` | ADSP/VCS/GLink/PMIC shutdown notification and on-demand firmware loading. |
-| `shims/` | Binary shims compiled against stock OxygenOS `16.0.5.1301` Qualcomm DXEs (`UFSDxe`, `VcsDxe`, `GLinkDxe`, `PmicGlinkDxe`, `XhciPciEmulationDxe`, `PILProxyDxe`) plus the 3 Mu-Silicium Pass-1/Pass-2 source patchers. |
-| `mu/` | Upstream Mu-Silicium volume setup (`make-mu-tree.sh`), verification pins (`mu-sources.json`), platform package (`caihongPkg/`), SEC stage (`Sec/`), basecore additions, and baseline seed files. |
-| `boot/` | Linux/UKI packaging tools and assets (`linux-cmdline.txt`, initramfs `init`, `build-linux-files.sh`, `build-standard-uki.py`, `verify-uki.py`, `managed-entries.py`, `make-container.py`, `prepare-external-image.py`). |
-| `tests/` | Curated host C + Python (ASan/UBSan) unit tests covering menu policy, SHA-256, boot-entry store mutations, USB DMA/path/power protocol, and shutdown delivery. |
-| `docker/` | Pinned Ubuntu 24.04 + `clang-18` + `ld.lld-18` build container. |
-| `rebase_binaries.py` | Stock UEFI DXE extraction/rebase helper used by `scripts/extract/extract-blobs.sh`. |
-| `run-tests.sh` | Single-command runner for all offline UEFI + `caihong-boot` host tests. |
+| `build.py` | Single-pass offline Docker builder (`scripts/build/build-uefi.sh` wrapper). Compiles open-source `SILICIUM_UEFI.fd-bootshim` and packages an AVB-signed Android boot v4 image (`PAD2EFI3`). |
+| `run-tests.sh` | Runs all offline host C (ASan+UBSan) and Python unit tests (`9/9`). |
+| `src/menu/` | Canonical Shelf UI, OS handoff, raw SPMI buttons & reboot reason, native `allow_kpoc` shutdown, SKU-agnostic storage discovery, self-contained SHA-256 (`Pad2Sha256.h`). |
+| `src/storage/` | Open-source SM8650 UFSHCI + `apps_smmu` host controller (`Pad2UfsHc.h`), strict mirrored-GPT validator (`Pad2Gpt.h`), dual-slot `BOOT0.BIN`/`BOOT1.BIN` boot-entry store + `boot-store-tool.c`. |
+| `mu/` | Zero-blob Mu-Silicium Docker volume setup (`make-mu-tree.sh`), `caihongPkg/` (`FdtRamManagerLib`, `Pad2SmBiosTableLib`, zero-Qcom-DXE `APRIORI`/`DXE`, GCC+UFS `MemoryMapLib`), `Sec/`, upstream patches, and seed sources. |
+| `boot/` | UKI builder/verifier (`build-standard-uki.py`, `verify-uki.py`), initramfs `init`, `linux-cmdline.txt`, boot-entry manager (`managed-entries.py`), and Android boot v4 + AVB packagers (`make-container.py`, `prepare-external-image.py`, `package-install.py`). |
+| `tests/` | Offline host C (ASan+UBSan) and Python unit tests for the menu policy, SHA-256, UFS doorbell write guard & FDT RAM subtraction, and boot-entry store. |
+| `docker/` | Pinned Ubuntu 24.04 + LLVM/Clang 18 builder `Dockerfile`. |
 
-## Firmware Pin Requirement (`OPD2403EEA 16.0.5.1301`)
+## Architecture Highlights
 
-`build.py` SHA-256 verifies all 12 stock DXEs under `blobs/uefi/QcomPkg/Drivers/`
-before building because the 5 Qualcomm DXE shims in `shims/` hook fixed binary
-RVAs from `OPD2403EEA_16.0.5.1301`. Populate `blobs/` first via
-`scripts/extract/extract-blobs.sh` (see [`docs/INSTALL.md`](../docs/INSTALL.md)).
+1. **Open-source SM8650 UFS 4.0 + `apps_smmu` (`src/storage/Pad2UfsHc.h`)**:
+   - Clears `GCC_UFS_PHY_AHB_CLK` `HW_CTL` so UFSHCI MMIO (`0x01D84000`) is accessible.
+   - Configures a single `apps_smmu` (`0x15000000`) bypass SMR for UFS SID `0x60` (matching mainline Linux `arm-smmu-qcom.c`, leaving Display MDSS `SMR[4]` untouched).
+   - Wakes UFS 4.0 from ABL's `ExitBootServices` PowerDown state (`0x33` → `0x11` Active) via SCSI `START STOP UNIT` on `WLUN 0xD0`, then binds standard upstream EDK2 `UfsPassThruDxe` → `ScsiBusDxe` → `ScsiDiskDxe` → `DiskIoDxe` → `PartitionDxe` → `Fat`.
+   - Enforces a **hardware-level doorbell write guard** (every LUN stays read-only except the single validated 4 KiB `allow_kpoc` block inside `oplusreserve1` during explicit **Shut down**).
+   - Quiesces UFSHCI, disconnects `apps_smmu` `SMR[106]`, and restores `GCC AHB HW_CTL` cleanly at `EVT_SIGNAL_EXIT_BOOT_SERVICES` before Linux or OxygenOS starts.
+2. **Open-source FDT DRAM Discovery (`mu/caihongPkg/Library/FdtRamManagerLib/`)**:
+   - Reads `/memory`, `/memreserve/`, and `no-map` `/reserved-memory` directly from ABL's saved FDT (no Qualcomm `EnvDxe`), working automatically across 8 GB, 12 GB, and 16 GB Pad 2 variants.
+3. **Open-source SMBIOS (`mu/caihongPkg/Library/Pad2SmBiosTableLib/`)**:
+   - Publishes `OnePlus` / `Pad 2` / `OPD2403` / `SM8650P` / `LPDDR5X` without Qualcomm `ClockDxe`/`ChipInfoDxe`/`DDRInfoDxe`.
 
-## Building & Testing
+## Building
+
+Only your device's stock `boot.img` (any OnePlus Pad 2 SKU / OxygenOS version) is required for native OxygenOS handoff:
 
 ```bash
-# Run all 14 offline host C/Python unit tests (with ASan + UBSan)
-bash uefi/run-tests.sh
-
-# Build the d20 UEFI boot image offline in Docker
-python3 uefi/build.py --stock /path/to/stock-1301-boot.img --force
+python3 uefi/build.py --stock /path/to/stock-boot.img --force
 ```
 
-Outputs land in `out/uefi/d20/candidate/pad2-uefi-d20-avb.img` along with
-`out/uefi/d20/build-manifest.json` recording SHA-256 digests of every stage.
+Outputs land in `out/uefi/shelf/candidate/pad2-uefi-shelf-avb.img` along with `out/uefi/shelf/build-manifest.json`.
+
+**Always RAM-boot first** (`fastboot boot`, over USB 2.0) before ever flashing `boot_b`:
+
+```bash
+fastboot boot out/uefi/shelf/candidate/pad2-uefi-shelf-avb.img
+```
+
+## Testing
+
+```bash
+bash uefi/run-tests.sh
+```

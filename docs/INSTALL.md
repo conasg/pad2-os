@@ -37,11 +37,10 @@ bash scripts/extract/backup_partitions.sh
 bash scripts/extract/extract-blobs.sh
 ```
 
-Required files under `blobs/`:
-- `blobs/firmware/qcom/sm8650/` — ADSP, CDSP, GPU, Iris VPU (`vpu33_4v.mbn`), Wi-Fi/BT, and 60 ADSP firmware segments.
-- `blobs/uefi/QcomPkg/Drivers/` — Stock 1301 DXEs (SHA-256 verified by `uefi/build.py`).
+Required files under `blobs/` (only needed for Linux userspace/firmware — **the UEFI Shelf bootloader itself requires 0 Qualcomm blobs**, only your own `stock-boot.img`):
+- `blobs/firmware/qcom/sm8650/` — ADSP, CDSP, GPU, Iris VPU (`vpu33_4v.mbn`), Wi-Fi/BT firmware for Linux runtime.
 - `blobs/camera/` — Deduplicated ISP/ANR profiles for `sc1320cs` / `sc820cs`.
-- `blobs/unit/` — Per-unit `aw_cali.bin` (speaker calibration), `bt_bdaddr` (Bluetooth MAC), and `stock-boot.img` (or pass `--stock` to `uefi/build.py`).
+- `blobs/unit/` — Per-unit `aw_cali.bin` (speaker calibration), `bt_bdaddr` (Bluetooth MAC), and `stock-boot.img` (any OnePlus Pad 2 SKU / OxygenOS version; pass `--stock` to `uefi/build.py`).
 
 ---
 
@@ -70,15 +69,15 @@ Outputs ARM64 Debian Trixie `.deb` packages into `out/packages/`:
 - `camera/` — Unified `caihong-camera` (`libcamera` + PipeWire SPA + hardware IFE/IPE/BPS ISP + continuous AF + smooth hardware AE/AWB).
 - `sensors/` — ADSP sensor bridge + `iio-sensor-proxy` integration.
 
-### 3.3 UEFI `d20` Boot Menu Image
+### 3.3 Zero-Blob Open-Source UEFI Shelf Boot Image
 
 ```bash
-python3 uefi/build.py --stock /path/to/stock-1301-boot.img --force
+python3 uefi/build.py --stock /path/to/stock-boot.img --force
 ```
 
-Produces `out/uefi/d20/candidate/pad2-uefi-d20-avb.img` (Android boot v4 + compact `PAD2EFI3` payload + AVB footer):
-- Compiles the 6 standard EDK2 storage/USB drivers and 5 Qualcomm DXE shims from source + pinned blobs inside Docker.
-- Compiles clean C sources from `uefi/src/` with `Pad2Sha256.h` (no `OpensslPkg`/`BaseCryptLib` in `BdsDxe`) and `OPD2403` SMBIOS strings.
+Produces `out/uefi/shelf/candidate/pad2-uefi-shelf-avb.img` (Android boot v4 + compact `PAD2EFI3` payload + AVB footer):
+- **0 proprietary Qualcomm DXEs, 0 binary shims, 0 ADSP firmware bundle** — works on any OnePlus Pad 2 SKU (8/12/16 GB RAM, 128/256/512 GB UFS, EEA/IN/NA/CN) and any OxygenOS version.
+- Compiles open-source SM8650 UFS + `apps_smmu` (`Pad2UfsHc.h`), upstream EDK2 `UfsPassThruDxe` → `ScsiDiskDxe` → `DiskIoDxe` → `PartitionDxe` → `Fat`, `FdtRamManagerLib`, `Pad2SmBiosTableLib`, and `Pad2Sha256.h` in a single pass inside Docker (~45 s).
 - Automatically cleans up its disposable Docker build volume on exit.
 
 ### 3.4 Verified Unified Kernel Image (UKI)
@@ -106,14 +105,14 @@ This writes `out/boot/uki/pad2-debian-<release>-<sha16>.efi`, `verification.json
 Connect over a **USB 2.0 path** in fastboot mode:
 
 ```bash
-fastboot boot out/uefi/d20/candidate/pad2-uefi-d20-avb.img
+fastboot boot out/uefi/shelf/candidate/pad2-uefi-shelf-avb.img
 ```
 
 Verify the Shelf menu renders cleanly, volume/power navigation works, Linux boots, and Android native handoff works. Only after RAM qualification (and explicit confirmation that `boot_b` is the active dual-boot slot — never touch `boot_a` or any other partition):
 
 ```bash
 # Only after RAM verification passes!
-fastboot flash boot_b out/uefi/d20/candidate/pad2-uefi-d20-avb.img
+fastboot flash boot_b out/uefi/shelf/candidate/pad2-uefi-shelf-avb.img
 ```
 
 > **Note (`slot-successful:b`):** Flashing `boot_b` (or running `fastboot --set-active=b`)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Run all offline host C and Python unit tests for the OnePlus Pad 2 UEFI
-# boot menu, boot-entry store, Qualcomm DXE shim logic, and UKI tooling.
+# Run all offline host C and Python unit tests for the OnePlus Pad 2 zero-blob
+# UEFI Shelf bootloader, boot-entry store, UFS/FDT policy, and UKI tooling.
 set -euo pipefail
 
 UEFI=$(cd "$(dirname "$0")" && pwd)
@@ -12,9 +12,6 @@ trap 'rm -rf "$TMP"' EXIT
 INC=(
   "-I$UEFI/src/menu"
   "-I$UEFI/src/storage"
-  "-I$UEFI/src/usb"
-  "-I$UEFI/src/shutdown"
-  "-I$UEFI/shims"
 )
 
 passed=0
@@ -41,12 +38,7 @@ run_py_test() {
 for t in \
   test-menu-policy \
   test-sha256 \
-  test-usb-dma \
-  test-usb-path \
-  test-usb-power-protocol \
-  test-delivery \
-  test-submit \
-  test-vcs-registry
+  test-ufs-policy
 do
   run_c_test "$t"
 done

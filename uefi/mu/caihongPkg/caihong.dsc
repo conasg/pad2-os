@@ -73,9 +73,12 @@
 
 [LibraryClasses]
   #
-  # Memory Libraries
+  # Memory Libraries (100% open-source, reads ABL FDT /memory)
   #
   MemoryMapLib|caihongPkg/Library/MemoryMapLib/MemoryMapLib.inf
+  RamManagerLib|caihongPkg/Library/FdtRamManagerLib/FdtRamManagerLib.inf
+  SmBiosTableLib|caihongPkg/Library/Pad2SmBiosTableLib/Pad2SmBiosTableLib.inf
+  UefiScsiLib|MdePkg/Library/UefiScsiLib/UefiScsiLib.inf
 
   #
   # QCOM Libraries
@@ -84,6 +87,11 @@
 
 [Components]
   #
-  # ACPI Tables
+  # Open-source EDK2 UFS / SCSI / Disk / Partition / FAT stack
   #
-  #caihong/AcpiTables.inf
+  MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
+  MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+  MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+  FatPkg/EnhancedFatDxe/Fat.inf

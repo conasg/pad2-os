@@ -1,19 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* OnePlus Pad 2 (caihong) d20 UEFI boot menu and OS handoff. */
-#define PAD2_STOCK_UFS 1
-#define PAD2_BOOT_DISK_ONLY 1
-#define PAD2_STANDARD_STORAGE_PROBE 1
-#define PAD2_LINUX_FILE_BOOT 1
-#define PAD2_POWER_ACTIONS 1
-#define PAD2_SHUTDOWN_CHANNEL 1
-#define PAD2_FIRMWARE_PREFLIGHT 1
-#define PAD2_FIRMWARE_SOURCE_PROBE 1
-#define PAD2_FIRMWARE_LOAD_PROBE 1
-#define PAD2_USB_MENU 1
-#define PAD2_USB_HOST 1
-#define PAD2_USB_FIRMWARE 1
-#define PAD2_USB_CHARGER_ON_DEMAND 1
-
+/* OnePlus Pad 2 (caihong) open-source zero-blob UEFI Shelf boot menu and OS handoff. */
 #include <Library/HobLib.h>
 #include <Library/CacheMaintenanceLib.h>
 #include <Protocol/LoadFile2.h>
@@ -53,11 +39,6 @@ STATIC VOID Pad2QuietTrace (UINTN Stage, UINT64 Value) {
 }
 #define Pad2Trace(S,V) Pad2QuietTrace((S),(V))
 
-/*
- * Legacy Linux-assisted power-off fallback flag (retained for non-stock UFS
- * builds; daily d20 writes allow_kpoc natively via Pad2KpocFlag.h).
- */
-STATIC BOOLEAN mPad2LinuxPowerOff;
 STATIC BOOLEAN mPad2Handoff;        /* "Starting ..." screen is up */
 STATIC CHAR8 mPad2StartLabel[64];   /* chosen entry, set by the menu */
 
@@ -234,27 +215,6 @@ STATIC BOOLEAN Pad2BootModeShowsMenu (VOID) {
          Pad2BootModeLinuxRestart ();
 }
 
-STATIC VOID Pad2AppendPowerOff (CHAR16 **Command, UINTN *CommandBytes) {
-  STATIC CONST CHAR16 Suffix[] = L" quiet systemd.unit=poweroff.target";
-  UINTN Chars, Bytes;
-  CHAR16 *New;
-
-  if (*Command == NULL || *CommandBytes < sizeof(CHAR16) || (*CommandBytes & 1) ||
-      *CommandBytes > 0x10000)
-    Pad2Stop (L"Power-off command line", EFI_COMPROMISED_DATA);
-  Chars = *CommandBytes / sizeof(CHAR16) - 1;
-  if ((*Command)[Chars] != 0)
-    Pad2Stop (L"Power-off command terminator", EFI_COMPROMISED_DATA);
-  Bytes = Chars * sizeof(CHAR16) + sizeof(Suffix);
-  New = AllocatePool (Bytes);
-  if (New == NULL)
-    Pad2Stop (L"Power-off command line", EFI_OUT_OF_RESOURCES);
-  CopyMem (New, *Command, Chars * sizeof(CHAR16));
-  CopyMem (New + Chars, Suffix, sizeof(Suffix));
-  *Command = New;
-  *CommandBytes = Bytes;
-}
-
 /* Direct splash-buffer error marker; usable after ExitBootServices. */
 STATIC VOID Pad2HandoffBar (UINT32 Color, UINTN Units) {
   UINTN X, Y, W = (Units > 64 ? 64 : Units) * 40;
@@ -336,7 +296,7 @@ STATIC VOID Pad2BootAndroidNative (VOID) {
   CpuDeadLoop ();
 }
 
-/* Refuse OS handoff unless high-DDR debug areas are excluded from EFI allocation. */
+/* Refuse OS handoff unless high-DDR debug areas (ramoops/memdump) are excluded from EFI allocation. */
 STATIC VOID Pad2CheckDebugReservations (VOID) {
   EFI_MEMORY_DESCRIPTOR *Map = NULL;
   UINTN Bytes = 0, Key = 0, Stride = 0;
@@ -448,9 +408,6 @@ STATIC VOID Pad2BootMenu (VOID) {
   mPad2Quiet = FALSE;
   Pad2Message (L"\r\nOnePlus Pad 2: UEFI boot menu\r\n");
   EFI_HANDLE Esp = Pad2StorageProbe ();
-#ifdef PAD2_USB_HOST
-  mPad2UsbInternalReady = TRUE;
-#endif
   Pad2ImportEntries (Esp);
   Choice = Pad2ChooseManaged (AndroidReady);
 
@@ -468,12 +425,7 @@ STATIC VOID Pad2BootMenu (VOID) {
   {
     CHAR8 Line[80];
     CONST CHAR8 *Name = mPad2StartLabel[0] ? mPad2StartLabel : (Choice == 1 ? "Android" : "Linux");
-    if (mPad2LinuxPowerOff) {
-      AsciiStrCpyS (Line, sizeof(Line), "Shutting down");
-      mPad2StartKind = Pad2KindPower;
-    } else {
-      AsciiSPrint (Line, sizeof(Line), "Starting %a", Name);
-    }
+    AsciiSPrint (Line, sizeof(Line), "Starting %a", Name);
     Pad2ShelfStarting (Line);
     mPad2Handoff = TRUE;
   }
@@ -484,11 +436,6 @@ STATIC VOID Pad2BootMenu (VOID) {
   mPad2InitrdData = NULL;
   mPad2InitrdBytes = 0;
   Pad2PrepareExternalLinuxFiles (Esp, &Dtb, &Command, &KernelBytes, &CommandBytes);
-  if (mPad2LinuxPowerOff)
-    Pad2AppendPowerOff (&Command, &CommandBytes);
-#ifdef PAD2_USB_PMIC_EVENTS_RVA
-  Pad2UsbLogAppend (&Command, &CommandBytes);
-#endif
   KernelPath = FileDevicePath (Esp, mPad2LinuxKernelName);
   if (KernelPath == NULL)
     Pad2Stop (L"Linux kernel device path", EFI_OUT_OF_RESOURCES);
